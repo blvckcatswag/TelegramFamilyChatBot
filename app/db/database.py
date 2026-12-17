@@ -293,6 +293,17 @@ async def _init_postgres(db: Database):
         FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
     );
 
+    CREATE TABLE IF NOT EXISTS ElectricityMute (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL,
+        PRIMARY KEY(chat_id, city)
+    );
+
+    CREATE TABLE IF NOT EXISTS ElectricityAlert (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL,
+        starts BIGINT NOT NULL, token TEXT NOT NULL,
+        PRIMARY KEY(chat_id, city, line, starts)
+    );
+
     CREATE TABLE IF NOT EXISTS ElectricityCard (
         chat_id BIGINT PRIMARY KEY,
         user_id BIGINT NOT NULL,
@@ -542,6 +553,17 @@ async def _init_sqlite(db: Database):
         birthdays_enabled INTEGER DEFAULT 1,
         quotes_enabled INTEGER DEFAULT 1,
         FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
+    );
+
+    CREATE TABLE IF NOT EXISTS ElectricityMute (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL,
+        PRIMARY KEY(chat_id, city)
+    );
+
+    CREATE TABLE IF NOT EXISTS ElectricityAlert (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL,
+        starts BIGINT NOT NULL, token TEXT NOT NULL,
+        PRIMARY KEY(chat_id, city, line, starts)
     );
 
     CREATE TABLE IF NOT EXISTS ElectricityCard (
