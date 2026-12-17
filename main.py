@@ -21,6 +21,7 @@ from app.services.games.roulette import router as roulette_router
 from app.services.games.blackjack import router as blackjack_router
 from app.services.games.home import router as home_router
 from app.services.reminders.handler import router as reminders_router
+from app.services.electricity import router as electricity_router
 from app.services.weather.handler import router as weather_router
 from app.services.quotes.handler import router as quotes_router
 from app.services.translator.handler import router as translator_router
@@ -77,6 +78,7 @@ BOT_COMMANDS = [
     BotCommand(command="top_blackjack", description="Топ игроков по кредитам"),
     BotCommand(command="remind", description="Создать напоминание"),
     BotCommand(command="reminders", description="Мои напоминания"),
+    BotCommand(command="bot_svet", description="⚡ График отключений"),
     BotCommand(command="weather", description="Погода сейчас"),
     BotCommand(command="quote", description="Сохранить цитату (reply)"),
     BotCommand(command="quote_random", description="Случайная цитата"),
@@ -110,6 +112,7 @@ async def main():
     dp.include_router(error_router)
     dp.include_router(admin_router)
     dp.include_router(core_router)
+    dp.include_router(electricity_router)
     dp.include_router(reply_kb_router)
     dp.include_router(cactus_router)
     dp.include_router(cat_router)
