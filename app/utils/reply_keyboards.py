@@ -9,7 +9,7 @@ def kb_start() -> ReplyKeyboardMarkup:
         keyboard=[
             [_KB(text="📋 Меню")],
             [_KB(text="🎮 Игры"), _KB(text="📅 Напоминания")],
-            [_KB(text="🌤️ Погода"), _KB(text="💬 Цитаты")],
+            [_KB(text="🌤️ Погода"), _KB(text="⚡ Свет"), _KB(text="💬 Цитаты")],
             [_KB(text="ℹ️ Справка")],
         ],
         resize_keyboard=True,
@@ -23,7 +23,7 @@ def kb_menu() -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
         keyboard=[
             [_KB(text="🎮 Игры"), _KB(text="📅 Напоминания")],
-            [_KB(text="🌤️ Погода"), _KB(text="💬 Цитаты")],
+            [_KB(text="🌤️ Погода"), _KB(text="⚡ Свет"), _KB(text="💬 Цитаты")],
             [_KB(text="📊 Статистика"), _KB(text="⚙️ Настройки")],
             [_KB(text="ℹ️ Справка"), _KB(text="📣 Фидбек")],
             [_KB(text="💝 Поддержать")],
