@@ -66,3 +66,52 @@ async def test_selection(monkeypatch):
         bot.send_message.assert_not_called()
     finally:
         await close_db()
+
+
+@pytest.mark.asyncio
+async def test_outage_alerts(monkeypatch):
+    from app.services.electricity_alerts import set_muted, upcoming
+
+    now = datetime.fromisoformat("2026-12-17T23:30:00+02:00")
+    slot = {"kind": "off", "start": "2026-12-18T00:00:00+02:00",
+            "end": "2026-12-18T02:00:00+02:00"}
+    data = {"operator": {"updated_at": now.isoformat(), "stale": False},
+            "group": {"state": "on", "tomorrow": [slot], "plan_status": "applies"}}
+    assert upcoming(data, now)[2] == 30
+    slot["kind"] = "maybe"
+    assert upcoming(data, now) is None
+    slot["kind"] = "off"
+    data["operator"]["stale"] = True
+    assert upcoming(data, now) is None
+    data["operator"]["stale"] = False
+
+    async def fetch(session, path):
+        if path == "/summary":
+            return {"demo": False}
+        key = path.removeprefix("/groups/").replace("/", ":")
+        return {**data, "group": {**data["group"], "key": key}}
+
+    bot = AsyncMock()
+    monkeypatch.setattr(power, "datetime", MagicMock(now=lambda tz: now,
+                                                     fromisoformat=datetime.fromisoformat))
+    monkeypatch.setattr(power, "fetch", fetch)
+    monkeypatch.setattr("app.scheduler.jobs.get_bot", lambda: bot)
+    await init_db("sqlite:///:memory:")
+    try:
+        db = await get_db()
+        await db.execute("INSERT INTO ElectricityCard VALUES (1,2,3)")
+        await set_muted(1, "ok", True)
+        await power.refresh_cards()
+        text = bot.send_message.await_args.args[1]
+        assert "Одесса · 3.1" in text and "30 мин" in text
+        assert "Ахтырка" not in text and "Полтава" not in text
+        slot["end"] = "2026-12-18T03:00:00+02:00"
+        await power.refresh_cards()
+        bot.send_message.assert_awaited_once()
+        await set_muted(1, "ok", False)
+        await power.refresh_cards()
+        assert bot.send_message.await_count == 2
+        assert "Ахтырка" in bot.send_message.await_args.args[1]
+        assert "Одесса" not in bot.send_message.await_args.args[1]
+    finally:
+        await close_db()

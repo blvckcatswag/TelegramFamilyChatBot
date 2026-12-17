@@ -14,6 +14,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db.database import get_db
+from app.services.electricity_alerts import muted_cities, notify, set_muted
 
 router = Router(name="electricity")
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -74,10 +75,10 @@ async def schedule(session, operator, line, now):
     try:
         data = await fetch(session, f"/groups/{operator}/{line}")
         if data["group"]["key"] == f"{operator}:{line}":
-            return describe(data, now)
+            return describe(data, now), data
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    return "⚪ График недоступен"
+    return "⚪ График недоступен", None
 
 
 async def save(chat, user, city, line):
@@ -107,7 +108,7 @@ async def morning_summary(chat, cache):
     return await render(chat, user or 0, cache, compact=True)
 
 
-async def render(chat, user, cache, *, compact=False):
+async def render(chat, user, cache, *, compact=False, candidates=None):
     db = await get_db()
     saved = await db.fetch(
         "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id=$2",
@@ -129,7 +130,7 @@ async def render(chat, user, cache, *, compact=False):
             async def lookup(op, line):
                 if (op, line) not in cache:
                     cache[op, line] = await schedule(session, op, line, now)
-                return cache[op, line]
+                return cache[op, line][0]
 
             results = await asyncio.gather(*(
                 lookup(op, choices.get(key, default))
@@ -152,13 +153,26 @@ async def render(chat, user, cache, *, compact=False):
             result += " · Проверьте адрес в Сумыоблэнерго ↓"
         rows.append(f"{city} · {choices.get(key, default)}{note}\n{result}")
         kb.button(text=city, callback_data=f"sv:{key}")
+    muted = await muted_cities(chat)
+    for key, (city, op, default) in CITIES.items():
+        line = choices.get(key, default)
+        if key == "pl" and key not in choices:
+            kb.button(text="Выбрать линию", callback_data="sv:pl")
+            continue
+        enabled = key not in muted
+        icon = "🔔" if enabled else "🔕"
+        kb.button(text=f"{icon} {city}", callback_data=f"sv:alert:{key}:{int(enabled)}")
+        data = cache.get((op, line), (None, None))[1]
+        if candidates is not None and data and live:
+            candidates.append((key, city, line, data))
+    rows.append("🔔 За 30 мин до отключения · нажмите, чтобы изменить для всего чата.")
     kb.button(text="🔄 Обновить", callback_data="sv:refresh")
     kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
     kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
     kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
     rows.append("SvitloPulse · проверка каждые 15 мин. Возможны отклонения.\n"
                 "Выберите город для смены линии. В чате виден последний выбор.")
-    return "\n\n".join(rows), kb.adjust(3, 1, 1, 2).as_markup()
+    return "\n\n".join(rows), kb.adjust(3, 3, 1, 1, 2).as_markup()
 
 
 _locks = WeakValueDictionary()
@@ -178,7 +192,9 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
             return
         owner = user if user is not None else card["user_id"]
         target = card["message_id"] if card else source_id
-        text, markup = await render(chat, owner, {} if cache is None else cache)
+        candidates = [] if user is None else None
+        text, markup = await render(chat, owner, {} if cache is None else cache,
+                                    candidates=candidates)
         if target:
             try:
                 await bot.edit_message_text(chat_id=chat, message_id=target, text=text,
@@ -192,6 +208,8 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
                     target = None
                 elif "message is not modified" not in reason:
                     raise
+        if candidates:
+            await notify(bot, chat, candidates, datetime.now(KYIV))
         if not target:
             sent = await message.answer(text, reply_markup=markup)
             target = sent.message_id
@@ -211,6 +229,8 @@ async def refresh_cards():
     from app.scheduler.jobs import get_bot
 
     db = await get_db()
+    await db.execute("DELETE FROM ElectricityAlert WHERE starts < $1",
+                     int(datetime.now(KYIV).timestamp()) - 86400)
     cache = {}
     for row in await db.fetch("SELECT chat_id FROM ElectricityCard"):
         try:
@@ -237,6 +257,17 @@ async def choose(callback: CallbackQuery):
     _, city, *args = callback.data.split(":")
     chat = callback.message.chat.id
     user = callback.from_user.id
+    if city == "alert" and len(args) == 2 and args[0] in CITIES and args[1] in ("0", "1"):
+        key, flag = args
+        muted = flag == "1"
+        async with chat_lock(chat):
+            await set_muted(chat, key, muted)
+        status = "выключены" if muted else "включены"
+        await callback.answer(f"{CITIES[key][0]} · уведомления {status} для чата")
+        db = await get_db()
+        owner = await db.fetchval("SELECT user_id FROM ElectricityCard WHERE chat_id=$1", chat)
+        await update_card(callback.bot, chat, owner or user, source_id=callback.message.message_id)
+        return
     if city == "refresh":
         await callback.answer()
         await update_card(callback.bot, chat, user, source_id=callback.message.message_id)
