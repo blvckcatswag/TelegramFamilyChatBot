@@ -89,7 +89,25 @@ async def save(chat, user, city, line):
     )
 
 
-async def render(chat, user, cache):
+def brief_status(result):
+    status, *details = result.splitlines()
+    if status.startswith("⚪"):
+        return "⚪ нет данных"
+    if status.startswith("⚠"):
+        return "⚠️ аварийные"
+    if details and details[0][:1].isdigit():
+        time, _, next_status = details[0].partition(" · ")
+        return f"{status[0]} → {next_status[:1]} в {time}"
+    return status
+
+
+async def morning_summary(chat, cache):
+    db = await get_db()
+    user = await db.fetchval("SELECT user_id FROM ElectricityCard WHERE chat_id=$1", chat)
+    return await render(chat, user or 0, cache, compact=True)
+
+
+async def render(chat, user, cache, *, compact=False):
     db = await get_db()
     saved = await db.fetch(
         "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id=$2",
@@ -119,6 +137,15 @@ async def render(chat, user, cache):
             ))
         else:
             results = ["⚪ Нет подтверждённых данных"] * len(CITIES)
+    if compact:
+        lines = ["⚡ <b>Свет по графику</b> · /bot_svet"]
+        for (key, (city, _, default)), result in zip(CITIES.items(), results):
+            line = choices.get(key, default)
+            if key == "pl" and key not in choices:
+                line += " (пример)"
+            lines.append(f"{city} {line} · {brief_status(result)}")
+        return "\n".join(lines)
+
     for (key, (city, _, default)), result in zip(CITIES.items(), results):
         note = "" if key in choices else {"pl": " (пример)"}.get(key, "")
         if key == "ok" and result.startswith("⚪"):

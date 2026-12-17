@@ -44,6 +44,10 @@ async def test_selection(monkeypatch):
         assert "Нет подтверждённых данных" in text
         assert "уточните" not in text
         assert "soe.com.ua" in str(message.answer.await_args.kwargs["reply_markup"])
+        summary = await power.morning_summary(1, {})
+        assert len(summary.splitlines()) == 4
+        assert "Полтава 4.2 · ⚪ нет данных" in summary
+        assert power.brief_status("🟢 Свет есть\n15:00 · 🔴 Света нет (через 2 ч)") == "🟢 → 🔴 в 15:00"
         bot = AsyncMock()
         message.bot = bot
         await power.show(message, 2)
