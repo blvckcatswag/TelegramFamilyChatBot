@@ -1,5 +1,9 @@
 """Personal electricity schedules, scoped to a user and chat."""
 import asyncio
+import logging
+from weakref import WeakValueDictionary
+
+from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -85,11 +89,11 @@ async def save(chat, user, city, line):
     )
 
 
-async def show(message, user):
+async def render(chat, user, cache):
     db = await get_db()
     saved = await db.fetch(
         "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id=$2",
-        message.chat.id, user,
+        chat, user,
     )
     choices = {row["city"]: row["line"] for row in saved}
     now = datetime.now(KYIV)
@@ -97,26 +101,95 @@ async def show(message, user):
     kb = InlineKeyboardBuilder()
     async with aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
         try:
-            summary = await fetch(session, "/summary")
+            if "summary" not in cache:
+                cache["summary"] = await fetch(session, "/summary")
+            summary = cache["summary"]
             live = isinstance(summary, dict) and summary.get("demo") is False
         except (aiohttp.ClientError, TimeoutError, ValueError):
             live = False
         if live:
+            async def lookup(op, line):
+                if (op, line) not in cache:
+                    cache[op, line] = await schedule(session, op, line, now)
+                return cache[op, line]
+
             results = await asyncio.gather(*(
-                schedule(session, op, choices.get(key, default), now)
+                lookup(op, choices.get(key, default))
                 for key, (_, op, default) in CITIES.items()
             ))
         else:
             results = ["⚪ Нет подтверждённых данных"] * len(CITIES)
     for (key, (city, _, default)), result in zip(CITIES.items(), results):
-        note = "" if key in choices else {"ok": " (уточните)", "pl": " (пример)"}.get(key, "")
+        note = "" if key in choices else {"pl": " (пример)"}.get(key, "")
+        if key == "ok" and result.startswith("⚪"):
+            result += " · Проверьте адрес в Сумыоблэнерго ↓"
         rows.append(f"{city} · {choices.get(key, default)}{note}\n{result}")
         kb.button(text=city, callback_data=f"sv:{key}")
-    kb.button(text="Ахтырка · проверить адрес", url="https://sumy.energy-ua.info/grafik/Охтирка/Київська/96-132")
-    kb.adjust(3, 1)
-    rows.append("Источник: SvitloPulse. Фактические отключения могут отличаться.\n"
-                "Выберите город, чтобы сохранить свою линию в этом чате.")
-    await message.answer("\n\n".join(rows), reply_markup=kb.as_markup())
+    kb.button(text="🔄 Обновить", callback_data="sv:refresh")
+    kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
+    kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
+    kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
+    rows.append("SvitloPulse · проверка каждые 15 мин. Возможны отклонения.\n"
+                "Выберите город для смены линии. В чате виден последний выбор.")
+    return "\n\n".join(rows), kb.adjust(3, 1, 1, 2).as_markup()
+
+
+_locks = WeakValueDictionary()
+logger = logging.getLogger(__name__)
+
+
+def chat_lock(chat):
+    return _locks.setdefault(chat, asyncio.Lock())
+
+
+async def update_card(bot, chat, user=None, message=None, source_id=None, cache=None):
+    """Only explicit requests may create a card. Cron uses the last viewer's lines."""
+    async with chat_lock(chat):
+        db = await get_db()
+        card = await db.fetchrow("SELECT * FROM ElectricityCard WHERE chat_id=$1", chat)
+        if not card and not message and not source_id:
+            return
+        owner = user if user is not None else card["user_id"]
+        target = card["message_id"] if card else source_id
+        text, markup = await render(chat, owner, {} if cache is None else cache)
+        if target:
+            try:
+                await bot.edit_message_text(chat_id=chat, message_id=target, text=text,
+                                            reply_markup=markup)
+            except (TelegramBadRequest, TelegramForbiddenError) as exc:
+                reason = str(exc).lower()
+                if isinstance(exc, TelegramForbiddenError) or "message to edit not found" in reason or "message can't be edited" in reason:
+                    await db.execute("DELETE FROM ElectricityCard WHERE chat_id=$1", chat)
+                    if message is None:
+                        return
+                    target = None
+                elif "message is not modified" not in reason:
+                    raise
+        if not target:
+            sent = await message.answer(text, reply_markup=markup)
+            target = sent.message_id
+        if user is not None:
+            await db.execute(
+                """INSERT INTO ElectricityCard(chat_id,user_id,message_id) VALUES ($1,$2,$3)
+                   ON CONFLICT(chat_id) DO UPDATE SET user_id=excluded.user_id,
+                   message_id=excluded.message_id""", chat, owner, target,
+            )
+
+
+async def show(message, user):
+    await update_card(message.bot, message.chat.id, user, message=message)
+
+
+async def refresh_cards():
+    from app.scheduler.jobs import get_bot
+
+    db = await get_db()
+    cache = {}
+    for row in await db.fetch("SELECT chat_id FROM ElectricityCard"):
+        try:
+            await update_card(get_bot(), row["chat_id"], cache=cache)
+        except Exception:
+            logger.exception("Electricity refresh failed for chat %s", row["chat_id"])
 
 
 @router.message(Command("bot_svet"))
@@ -135,17 +208,27 @@ async def svet(message: Message, command: CommandObject | None = None):
 @router.callback_query(F.data.startswith("sv:"))
 async def choose(callback: CallbackQuery):
     _, city, *args = callback.data.split(":")
+    chat = callback.message.chat.id
+    user = callback.from_user.id
+    if city == "refresh":
+        await callback.answer()
+        await update_card(callback.bot, chat, user, source_id=callback.message.message_id)
+        return
     if city not in CITIES or (args and args[0] not in LINES):
         await callback.answer("Неизвестная линия")
         return
     if args:
-        await save(callback.message.chat.id, callback.from_user.id, city, args[0])
+        await save(chat, user, city, args[0])
         await callback.answer("Линия сохранена")
-        await show(callback.message, callback.from_user.id)
+        await update_card(callback.bot, chat, user, source_id=callback.message.message_id)
         return
-    await callback.answer()
+    await callback.answer(f"{CITIES[city][0]} · выберите линию")
     kb = InlineKeyboardBuilder()
     for line in LINES:
         kb.button(text=line, callback_data=f"sv:{city}:{line}")
-    await callback.message.answer(f"{CITIES[city][0]} · выберите свою линию",
-                                  reply_markup=kb.adjust(4).as_markup())
+    kb.button(text="Назад", callback_data="sv:refresh")
+    try:
+        await callback.message.edit_reply_markup(reply_markup=kb.adjust(4, 4, 4, 1).as_markup())
+    except TelegramBadRequest as exc:
+        if "message is not modified" not in str(exc).lower():
+            raise

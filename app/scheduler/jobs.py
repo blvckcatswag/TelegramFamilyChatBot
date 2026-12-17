@@ -383,7 +383,11 @@ async def restore_active_roulettes():
 
 
 def setup_cron_jobs():
+    from app.services.electricity import refresh_cards
+
     s = get_scheduler()
+    s.add_job(refresh_cards, "cron", minute="*/15", id="electricity_refresh",
+              replace_existing=True, max_instances=1, coalesce=True)
 
     # Weather broadcast — every day at configured time (Kyiv time)
     h, m = map(int, cfg.DEFAULT_WEATHER_TIME.split(":"))
