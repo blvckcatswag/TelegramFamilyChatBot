@@ -80,6 +80,9 @@ def remove_reminder_job(reminder_id: int):
 async def broadcast_weather():
     from app.db import repositories as repo
     from app.services.weather.handler import get_weather_for_chat
+    from app.services.electricity import morning_summary
+
+    power_cache = {}
 
     bot = get_bot()
     if not bot:
@@ -99,6 +102,12 @@ async def broadcast_weather():
 
             # Timeout per chat: 30 sec max (even with 5 cities × 10 sec each)
             text = await asyncio.wait_for(get_weather_for_chat(chat_id), timeout=30)
+            try:
+                summary = await asyncio.wait_for(morning_summary(chat_id, power_cache), timeout=10)
+                if len(text) + len(summary) < 4000:
+                    text += "\n\n" + summary
+            except Exception:
+                logger.exception("Morning electricity summary unavailable for %s", chat_id)
             await bot.send_message(chat_id, f"🌅 <b>Доброе утро!</b>\n\n{text}", parse_mode="HTML")
         except asyncio.TimeoutError:
             logger.warning("Weather broadcast timed out for chat %s", chat_id)
@@ -383,7 +392,11 @@ async def restore_active_roulettes():
 
 
 def setup_cron_jobs():
+    from app.services.electricity import refresh_cards
+
     s = get_scheduler()
+    s.add_job(refresh_cards, "cron", minute="*/15", id="electricity_refresh",
+              replace_existing=True, max_instances=1, coalesce=True)
 
     # Weather broadcast — every day at configured time (Kyiv time)
     h, m = map(int, cfg.DEFAULT_WEATHER_TIME.split(":"))
