@@ -22,7 +22,7 @@ API = "https://svitlopulse.andrewboyko.name/api/v1"
 CITIES = {
     "od": ("Одесса", "dtek-oem", "3.1"),
     "ok": ("Ахтырка", "sumyoblenergo", "5.1"),
-    "pl": ("Полтава", "poltavaoblenergo", "1.1"),
+    "pl": ("Полтава", "poltavaoblenergo", None),
 }
 LINES = [f"{n}.{part}" for n in range(1, 7) for part in (1, 2)]
 STATUS = {"on": "🟢 Свет есть", "off": "🔴 Света нет",
@@ -31,6 +31,38 @@ STATUS = {"on": "🟢 Свет есть", "off": "🔴 Света нет",
 
 def parse_time(value):
     return datetime.fromisoformat(value).astimezone(KYIV)
+
+
+def duration(minutes):
+    hours, rest = divmod(minutes, 60)
+    return f"{hours} ч {rest} мин" if rest else f"{hours} ч"
+
+
+def daily_totals(group, now):
+    """Count each Kyiv minute once, with confirmed outages taking precedence."""
+    slots = group.get("today")
+    if (group.get("plan_status") != "applies" or not slots
+            or group.get("state") == "unknown"):
+        return None
+    midnight = now.astimezone(KYIV).replace(hour=0, minute=0, second=0, microsecond=0)
+    origin = int(midnight.timestamp())
+    size = (int((midnight + timedelta(days=1)).timestamp()) - origin) // 60
+    kinds = {"on": 0, "maybe": 1, "off": 2}
+    minutes = bytearray(size)
+    relevant = False
+    for slot in slots:
+        if slot["kind"] not in kinds:
+            return None
+        start, end = (int(parse_time(slot[k]).timestamp()) for k in ("start", "end"))
+        if start >= end or start % 60 or end % 60:
+            return None
+        left = max(0, (start - origin) // 60)
+        right = min(size, (end - origin) // 60)
+        relevant |= left < right
+        for i in range(left, right):
+            minutes[i] = max(minutes[i], kinds[slot["kind"]])
+    if relevant:
+        return minutes.count(0), minutes.count(2), minutes.count(1)
 
 
 def describe(data, now):
@@ -62,6 +94,13 @@ def describe(data, now):
                 periods.append((start, end))
         if periods:
             rows.append(title + ": " + ", ".join(f"{a:%H:%M}–{b:%H:%M}" for a, b in periods))
+    totals = daily_totals(group, now)
+    if totals:
+        on, off, possible = totals
+        summary = f"За сутки · 🟢 со светом {duration(on)} · 🔴 без света {duration(off)}"
+        if possible:
+            summary += f" · 🟡 под вопросом {duration(possible)}"
+        rows.append(summary)
     return "\n".join(rows)
 
 
@@ -83,6 +122,15 @@ async def schedule(session, operator, line, now):
 
 async def save(chat, user, city, line):
     db = await get_db()
+    # Telegram user IDs are positive. Row 0 holds the group's last explicit Poltava choice.
+    if city == "pl" and chat < 0:
+        await db.execute(
+            """INSERT INTO ElectricityLine(chat_id,user_id,city,line)
+               VALUES ($1,$2,$3,$4), ($5,0,$6,$7)
+               ON CONFLICT(chat_id,user_id,city) DO UPDATE SET line=excluded.line""",
+            chat, user, city, line, chat, city, line,
+        )
+        return
     await db.execute(
         """INSERT INTO ElectricityLine(chat_id,user_id,city,line) VALUES ($1,$2,$3,$4)
            ON CONFLICT(chat_id,user_id,city) DO UPDATE SET line=excluded.line""",
@@ -111,7 +159,7 @@ async def morning_summary(chat, cache):
 async def render(chat, user, cache, *, compact=False, candidates=None):
     db = await get_db()
     saved = await db.fetch(
-        "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id=$2",
+        "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id IN (0,$2) ORDER BY user_id",
         chat, user,
     )
     choices = {row["city"]: row["line"] for row in saved}
@@ -128,6 +176,8 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
             live = False
         if live:
             async def lookup(op, line):
+                if not line:
+                    return ""
                 if (op, line) not in cache:
                     cache[op, line] = await schedule(session, op, line, now)
                 return cache[op, line][0]
@@ -143,15 +193,19 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
         for (key, (city, _, default)), result in zip(CITIES.items(), results):
             line = choices.get(key, default)
             if key == "pl" and key not in choices:
-                line += " (пример)"
+                lines.append("Полтава · выберите линию")
+                continue
             lines.append(f"{city} {line} · {brief_status(result)}")
         return "\n".join(lines)
 
     for (key, (city, _, default)), result in zip(CITIES.items(), results):
-        note = "" if key in choices else {"pl": " (пример)"}.get(key, "")
+        if key == "pl" and key not in choices:
+            rows.append("Полтава · нажмите «Полтава» и выберите очередь")
+            kb.button(text=city, callback_data=f"sv:{key}")
+            continue
         if key == "ok" and result.startswith("⚪"):
             result += " · Проверьте адрес в Сумыоблэнерго ↓"
-        rows.append(f"{city} · {choices.get(key, default)}{note}\n{result}")
+        rows.append(f"{city} · {choices.get(key, default)}\n{result}")
         kb.button(text=city, callback_data=f"sv:{key}")
     muted = await muted_cities(chat)
     for key, (city, op, default) in CITIES.items():
@@ -171,7 +225,7 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
     kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
     kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
     rows.append("SvitloPulse · проверка каждые 15 мин. Возможны отклонения.\n"
-                "Выберите город для смены линии. В чате виден последний выбор.")
+                "Выберите город для смены линии. Для Полтавы ваш выбор виден чату и используется, если своей линии нет.")
     return "\n\n".join(rows), kb.adjust(3, 3, 1, 1, 2).as_markup()
 
 
@@ -249,7 +303,7 @@ async def refresh_cards():
 @router.message(F.text.casefold().in_({"⚡ свет", "бот свет", "бот світло", "bot svet"}))
 async def svet(message: Message, command: CommandObject | None = None):
     if command and command.args:
-        args = command.args.lower().split()
+        args = command.args.lower().replace(",", ".").split()
         city = next((k for k, (name, _, _) in CITIES.items() if name.lower() == args[0]), None) if args else None
         if len(args) != 2 or not city or args[1] not in LINES:
             await message.answer("Пример: /bot_svet Одесса 3.1. Города: Одесса, Ахтырка, Полтава.")
