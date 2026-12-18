@@ -1,5 +1,6 @@
 import logging
 import traceback
+from html import escape
 
 from aiogram import Bot, Router
 from aiogram.exceptions import TelegramMigrateToChat
@@ -61,8 +62,8 @@ async def global_error_handler(event: ErrorEvent, bot: Bot) -> None:
 
     text = (
         "🚨 <b>Необработанная ошибка</b>\n\n"
-        f"<pre>{context}</pre>\n\n"
-        f"<pre>{tb_preview}</pre>"
+        f"<pre>{escape(context)}</pre>\n\n"
+        f"<pre>{escape(tb_preview)}</pre>"
     )
 
     try:

@@ -3,7 +3,7 @@ import asyncio
 import logging
 from weakref import WeakValueDictionary
 
-from aiogram.exceptions import TelegramBadRequest, TelegramForbiddenError
+from aiogram.exceptions import TelegramAPIError, TelegramBadRequest, TelegramForbiddenError
 from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
@@ -191,7 +191,9 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
         if not card and not message and not source_id:
             return
         owner = user if user is not None else card["user_id"]
-        target = card["message_id"] if card else source_id
+        # Explicit requests must be visible at the bottom of a busy chat.
+        previous = card["message_id"] if card else None
+        target = None if message is not None else (previous or source_id)
         candidates = [] if user is None else None
         text, markup = await render(chat, owner, {} if cache is None else cache,
                                     candidates=candidates)
@@ -203,9 +205,7 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
                 reason = str(exc).lower()
                 if isinstance(exc, TelegramForbiddenError) or "message to edit not found" in reason or "message can't be edited" in reason:
                     await db.execute("DELETE FROM ElectricityCard WHERE chat_id=$1", chat)
-                    if message is None:
-                        return
-                    target = None
+                    return
                 elif "message is not modified" not in reason:
                     raise
         if candidates:
@@ -219,6 +219,12 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
                    ON CONFLICT(chat_id) DO UPDATE SET user_id=excluded.user_id,
                    message_id=excluded.message_id""", chat, owner, target,
             )
+        if message is not None and previous and previous != target:
+            try:
+                await bot.edit_message_reply_markup(chat_id=chat, message_id=previous,
+                                                    reply_markup=None)
+            except TelegramAPIError:
+                logger.warning("Could not retire previous electricity keyboard in %s", chat)
 
 
 async def show(message, user):
