@@ -50,12 +50,17 @@ async def test_selection(monkeypatch):
         assert power.brief_status("🟢 Свет есть\n15:00 · 🔴 Света нет (через 2 ч)") == "🟢 → 🔴 в 15:00"
         bot = AsyncMock()
         message.bot = bot
+        message.answer.return_value.message_id = 456
         await power.show(message, 2)
-        message.answer.assert_awaited_once()
-        assert bot.edit_message_text.await_args.kwargs["message_id"] == 123
+        assert message.answer.await_count == 2
+        bot.edit_message_reply_markup.assert_awaited_once_with(
+            chat_id=1, message_id=123, reply_markup=None)
+        await power.update_card(bot, 1, 2, source_id=456)
+        assert bot.edit_message_text.await_args.kwargs["message_id"] == 456
         monkeypatch.setattr("app.scheduler.jobs.get_bot", lambda: bot)
         await power.refresh_cards()
         assert bot.edit_message_text.await_count == 2
+        assert bot.edit_message_text.await_args.kwargs["message_id"] == 456
         bot.send_message.assert_not_called()
 
         from aiogram.exceptions import TelegramBadRequest
