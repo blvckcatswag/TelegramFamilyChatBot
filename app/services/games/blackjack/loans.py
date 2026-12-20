@@ -4,9 +4,10 @@ from html import escape
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.texts import blackjack as texts
 from app.db.repositories import blackjack as accounts
-from app.utils.helpers import safe_edit_text
+from app.utils.helpers import accessible_message, safe_edit_text
 from .views import _borrow_kb
 
 router = Router()
@@ -27,6 +28,9 @@ class Loans:
 
 @router.callback_query(F.data == "bj:borrow")
 async def borrow(callback: CallbackQuery, loans: Loans):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat = callback.message.chat.id
     player = callback.from_user.id
     if (chat, player) in loans.pending:
@@ -48,6 +52,9 @@ async def borrow(callback: CallbackQuery, loans: Loans):
 
 @router.callback_query(F.data == "bj:borrow_cancel")
 async def cancel(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, texts.BJ_BALANCE_ZERO, reply_markup=_borrow_kb())
     await callback.answer()
 
@@ -58,6 +65,9 @@ def display_name(callback: CallbackQuery):
 
 @router.callback_query(F.data.startswith("bj:borrow_from:"))
 async def request_loan(callback: CallbackQuery, bot: Bot, loans: Loans):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat, player = callback.message.chat.id, callback.from_user.id
     lender = int(callback.data.split(":")[2])
     key = chat, player
@@ -86,6 +96,9 @@ async def request_loan(callback: CallbackQuery, bot: Bot, loans: Loans):
 @router.callback_query(F.data.startswith("bj:la:"))
 @router.callback_query(F.data.startswith("bj:ld:"))
 async def respond(callback: CallbackQuery, bot: Bot, loans: Loans):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     _, action, *ids = callback.data.split(":")
     chat, player, lender = map(int, ids)
     if callback.from_user.id != lender or callback.message.chat.id != chat:

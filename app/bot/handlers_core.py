@@ -23,9 +23,9 @@ from app.bot.keyboards.inline import (
     quotes_menu_kb, stats_menu_kb, settings_kb, back_to_menu_kb,
 )
 
-from app.utils.helpers import mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
+from app.utils.helpers import accessible_message, mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
 from app.bot.keyboards.reply import kb_start
-from app.texts.core import WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
+from app.texts.core import BUTTON_UNAVAILABLE, WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
 
 logger = logging.getLogger(__name__)
 
@@ -72,6 +72,8 @@ async def on_migrate_to_chat_id(message: Message) -> None:
     """Handle group -> supergroup migration service message sent by Telegram."""
     old_chat_id = message.chat.id
     new_chat_id = message.migrate_to_chat_id
+    if new_chat_id is None:
+        return
     logger.info("Received migrate_to_chat_id: %s -> %s", old_chat_id, new_chat_id)
     try:
         await chats_repo.migrate_chat(old_chat_id, new_chat_id)
@@ -144,6 +146,8 @@ async def cmd_status(message: Message):
 
 @router.message(Command("mystats"))
 async def cmd_mystats(message: Message):
+    if message.from_user is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
 
@@ -196,6 +200,9 @@ async def cmd_top(message: Message):
 
 @router.callback_query(F.data == "menu:main")
 async def cb_menu_main(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, 
         "🏠 <b>Главное меню</b>\nВыбери раздел:",
         reply_markup=main_menu_kb(), parse_mode="HTML",
@@ -205,6 +212,9 @@ async def cb_menu_main(callback: CallbackQuery):
 
 @router.callback_query(F.data == "menu:games")
 async def cb_menu_games(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, 
         "🎮 <b>Игры</b>\nВыбери игру:",
         reply_markup=games_menu_kb(), parse_mode="HTML",
@@ -214,6 +224,9 @@ async def cb_menu_games(callback: CallbackQuery):
 
 @router.callback_query(F.data == "menu:reminders")
 async def cb_menu_reminders(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, 
         "📅 <b>Напоминания</b>",
         reply_markup=reminders_menu_kb(), parse_mode="HTML",
@@ -223,6 +236,9 @@ async def cb_menu_reminders(callback: CallbackQuery):
 
 @router.callback_query(F.data == "menu:weather")
 async def cb_menu_weather(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, 
         "⛅ <b>Погода</b>",
         reply_markup=weather_menu_kb(), parse_mode="HTML",
@@ -232,6 +248,9 @@ async def cb_menu_weather(callback: CallbackQuery):
 
 @router.callback_query(F.data == "menu:quotes")
 async def cb_menu_quotes(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, 
         "💬 <b>Цитаты</b>",
         reply_markup=quotes_menu_kb(), parse_mode="HTML",
@@ -241,6 +260,9 @@ async def cb_menu_quotes(callback: CallbackQuery):
 
 @router.callback_query(F.data == "menu:stats")
 async def cb_menu_stats(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, 
         "📊 <b>Статистика</b>",
         reply_markup=stats_menu_kb(), parse_mode="HTML",
@@ -250,12 +272,18 @@ async def cb_menu_stats(callback: CallbackQuery):
 
 @router.callback_query(F.data == "menu:help")
 async def cb_menu_help(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message, HELP_TEXT, reply_markup=back_to_menu_kb(), parse_mode="HTML")
     await callback.answer()
 
 
 @router.callback_query(F.data == "menu:settings")
 async def cb_menu_settings(callback: CallbackQuery, access: AccessPolicy):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
@@ -273,6 +301,9 @@ async def cb_menu_settings(callback: CallbackQuery, access: AccessPolicy):
 
 @router.callback_query(F.data.startswith("setting:"))
 async def cb_toggle_setting(callback: CallbackQuery, access: AccessPolicy):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
@@ -295,6 +326,9 @@ async def cb_toggle_setting(callback: CallbackQuery, access: AccessPolicy):
 
 @router.callback_query(F.data == "stats:my")
 async def cb_stats_my(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
@@ -318,6 +352,9 @@ async def cb_stats_my(callback: CallbackQuery):
 
 @router.callback_query(F.data == "stats:top")
 async def cb_stats_top(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat_id = callback.message.chat.id
 
     cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)

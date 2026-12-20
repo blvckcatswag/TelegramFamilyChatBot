@@ -67,7 +67,7 @@ def generate_html(items: list[dict]) -> str:
     open_count = sum(1 for i in items if i["status"] == "open")
     done_count = sum(1 for i in items if i["status"] == "done")
 
-    cat_counts = {}
+    cat_counts: dict[str, int] = {}
     for i in items:
         cat_counts[i["category"]] = cat_counts.get(i["category"], 0) + 1
 
@@ -123,6 +123,8 @@ def generate_html(items: list[dict]) -> str:
 
 @router.message(Command("export_bugs"))
 async def cmd_export_bugs(message: Message, access: AccessPolicy) -> None:
+    if message.from_user is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
     if not access.can_review_feedback(message.from_user.id, message.chat):

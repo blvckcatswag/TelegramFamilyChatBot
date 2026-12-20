@@ -9,6 +9,8 @@ from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
+from app.texts.core import BUTTON_UNAVAILABLE
+from app.utils.helpers import accessible_message
 from app.services.access import AccessPolicy
 from app.db.repositories import feedback as feedback_repo
 from app.config import settings as cfg
@@ -88,6 +90,9 @@ async def cmd_feedback_command(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(F.data.startswith("feedback:cat:"))
 async def cb_pick_category(callback: CallbackQuery, state: FSMContext) -> None:
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     cat = callback.data.split(":")[2]
     if cat not in CATEGORIES:
         await callback.answer("Неизвестная категория.", show_alert=True)
@@ -111,6 +116,8 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
     # Дедупликация медиагрупп: если юзер отправил 3 фото разом,
     # Telegram присылает 3 отдельных сообщения. Обрабатываем только первое,
     # остальные просто форвардим суперадмину.
+    if message.from_user is None:
+        return
     mg_id = message.media_group_id
     if mg_id:
         if mg_id in _seen_media_groups:
@@ -157,7 +164,7 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
         logger.exception("Не удалось сохранить фидбек в БД")
 
     # Уведомляем суперадмина
-    if cfg.SUPERADMIN_ID:
+    if cfg.SUPERADMIN_ID and message.bot is not None:
         try:
             reply_kb = InlineKeyboardMarkup(inline_keyboard=[[
                 InlineKeyboardButton(
@@ -186,7 +193,7 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
 # ── Ответ суперадмина пользователю ──────────────────────────────────
 
 async def _allow_review(callback: CallbackQuery, access: AccessPolicy) -> bool:
-    chat = callback.message.chat if callback.message else None
+    chat = callback.message.chat if accessible_message(callback.message) else None
     if access.can_review_feedback(callback.from_user.id, chat):
         return True
     await callback.answer()
@@ -195,6 +202,9 @@ async def _allow_review(callback: CallbackQuery, access: AccessPolicy) -> bool:
 
 @router.callback_query(F.data.startswith("feedback:reply:"))
 async def cb_start_reply(callback: CallbackQuery, state: FSMContext, access: AccessPolicy) -> None:
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     if not await _allow_review(callback, access):
         return
 
@@ -212,7 +222,8 @@ async def cb_start_reply(callback: CallbackQuery, state: FSMContext, access: Acc
 
 @router.message(SuperadminReplyForm.waiting_text, F.text)
 async def process_superadmin_reply(message: Message, state: FSMContext, access: AccessPolicy) -> None:
-    if not access.can_review_feedback(message.from_user.id, message.chat):
+    if (message.from_user is None or not access.can_review_feedback(message.from_user.id, message.chat)
+            or message.bot is None):
         await state.clear()
         return
 
@@ -249,7 +260,8 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
     if total == 0:
         text = "✅ Беклог пуст — открытых обращений нет."
         if isinstance(target, CallbackQuery):
-            await target.message.edit_text(text)
+            if accessible_message(target.message):
+                await target.message.edit_text(text)
         else:
             await target.answer(text)
         return
@@ -259,7 +271,8 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
     text = f"📋 <b>Беклог</b> — открытых: {total}"
 
     if isinstance(target, CallbackQuery):
-        await target.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
+        if accessible_message(target.message):
+            await target.message.edit_text(text, reply_markup=kb, parse_mode="HTML")
         await target.answer()
     else:
         await target.answer(text, reply_markup=kb, parse_mode="HTML")
@@ -267,6 +280,8 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
 
 @router.message(Command("backlog"))
 async def cmd_backlog(message: Message, access: AccessPolicy) -> None:
+    if message.from_user is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
     if not access.can_review_feedback(message.from_user.id, message.chat):
@@ -277,6 +292,9 @@ async def cmd_backlog(message: Message, access: AccessPolicy) -> None:
 
 @router.callback_query(F.data.startswith("backlog:page:"))
 async def cb_backlog_page(callback: CallbackQuery, access: AccessPolicy) -> None:
+    if not callback.data:
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     if not await _allow_review(callback, access):
         return
     page = int(callback.data.split(":")[2])
@@ -285,6 +303,9 @@ async def cb_backlog_page(callback: CallbackQuery, access: AccessPolicy) -> None
 
 @router.callback_query(F.data.startswith("backlog:close:"))
 async def cb_backlog_close(callback: CallbackQuery, access: AccessPolicy) -> None:
+    if not callback.data:
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     if not await _allow_review(callback, access):
         return
     feedback_id = int(callback.data.split(":")[2])

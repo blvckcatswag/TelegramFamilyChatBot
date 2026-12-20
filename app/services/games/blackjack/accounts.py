@@ -13,6 +13,8 @@ router = Router()
 
 @router.message(Command("weekly"))
 async def cmd_weekly(message: Message):
+    if message.from_user is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
     result = await blackjack_repo.claim_weekly_credits(chat_id, user_id)
@@ -26,6 +28,8 @@ async def cmd_weekly(message: Message):
 
 @router.message(Command("balance"))
 async def cmd_balance(message: Message):
+    if message.from_user is None:
+        return
     profile = await blackjack_repo.get_blackjack_profile(message.chat.id, message.from_user.id)
     wr = _win_rate(profile)
     await message.answer(

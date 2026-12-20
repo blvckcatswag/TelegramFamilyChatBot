@@ -5,13 +5,14 @@ from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.db.repositories import duels as duels_repo
 from app.db.repositories import mutes as mutes_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import users as users_repo
 from app.config import settings as cfg
 from app.bot.keyboards.inline import duel_accept_kb
-from app.utils.helpers import mention_user, safe_edit_text
+from app.utils.helpers import accessible_message, mention_user, safe_edit_text
 
 from .common import apply_mute, cooldown
 from .duel_service import Challenge, Duels, DuelUnavailable, duration
@@ -36,6 +37,8 @@ def _name(user) -> str:
 
 async def _opponent(message: Message, bot: Bot):
     """Explicit mentions take priority over replies, including replies to the bot."""
+    if message.text is None:
+        return
     for entity in message.entities or ():
         if entity.type == "text_mention" and entity.user:
             return entity.user
@@ -57,6 +60,8 @@ async def _opponent(message: Message, bot: Bot):
 
 @router.message(Command("duel"))
 async def cmd_duel(message: Message, bot: Bot, duels: Duels):
+    if message.from_user is None or message.text is None:
+        return
     chat, user = message.chat.id, message.from_user
     if not (await settings_repo.get_settings(chat)).get("games_enabled"):
         await message.answer("🎮 Игры отключены.")
@@ -102,6 +107,9 @@ async def cmd_duel(message: Message, bot: Bot, duels: Duels):
 
 @router.callback_query(F.data.startswith("duel:accept:"))
 async def cb_duel_accept(callback: CallbackQuery, bot: Bot, duels: Duels):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     chat, user = callback.message.chat.id, callback.from_user
     try:
         challenger = int(callback.data.split(":")[2])
@@ -131,6 +139,9 @@ async def cb_duel_accept(callback: CallbackQuery, bot: Bot, duels: Duels):
 
 @router.callback_query(F.data == "game:duel")
 async def cb_duel_info(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await safe_edit_text(callback.message,
         "⚔️ <b>Дуэль</b>\n\n"
         "Используй команду:\n"

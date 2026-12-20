@@ -20,6 +20,8 @@ TRIGGERS = [
 
 @router.message(F.text)
 async def check_translator_trigger(message: Message):
+    if message.from_user is None:
+        return
     if not message.text or message.text.startswith("/"):
         return
 
@@ -32,8 +34,8 @@ async def check_translator_trigger(message: Message):
     triggered_word = None
 
     for trigger in TRIGGERS:
-        if re.search(trigger, text_lower):
-            triggered_word = re.search(trigger, text_lower).group()
+        if match := re.search(trigger, text_lower):
+            triggered_word = match.group()
             break
 
     if not triggered_word:

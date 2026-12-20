@@ -31,9 +31,9 @@ jobs:
       - name: Install dependencies
         run: pip install -r requirements.txt
 
-      - name: Check data contracts
+      - name: Проверка типов приложения
         run: |
-          python -m pip install mypy==1.15.0
+          python -m pip install mypy==1.15.0 asyncpg-stubs==0.32.0
           python -m mypy
 
       - name: Run tests

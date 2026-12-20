@@ -135,6 +135,8 @@ async def cmd_top_reactions(message: Message):
 
 @router.message(Command("my_reactions"))
 async def cmd_my_reactions(message: Message):
+    if message.from_user is None:
+        return
     count = await reactions_repo.get_my_reactions_count(message.chat.id, message.from_user.id)
     await message.answer(
         f"👍 <b>Твои реакции</b>\n\n"

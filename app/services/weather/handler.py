@@ -5,12 +5,13 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.services.access import AccessPolicy
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import weather as weather_repo
 from app.config import settings as cfg
 from app.bot.keyboards.inline import weather_menu_kb, weather_cities_delete_kb, back_to_menu_kb
-from app.utils.helpers import safe_edit_text, safe_edit_reply_markup
+from app.utils.helpers import accessible_message, safe_edit_text, safe_edit_reply_markup
 
 
 def _is_valid_city(name: str) -> bool:
@@ -87,6 +88,9 @@ async def cmd_weather(message: Message):
 
 @router.callback_query(F.data == "weather:now")
 async def cb_weather_now(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     text = await get_weather_for_chat(callback.message.chat.id)
     await safe_edit_text(callback.message, text, reply_markup=weather_menu_kb(), parse_mode="HTML")
     await callback.answer()
@@ -94,6 +98,8 @@ async def cb_weather_now(callback: CallbackQuery):
 
 @router.message(Command("city_add"))
 async def cmd_city_add(message: Message):
+    if message.text is None:
+        return
     args = message.text.split(maxsplit=1)
     if len(args) < 2:
         await message.answer("Использование: /city_add Название города")
@@ -111,6 +117,8 @@ async def cmd_city_add(message: Message):
 
 @router.message(Command("city_del"))
 async def cmd_city_del(message: Message):
+    if message.text is None:
+        return
     args = message.text.split(maxsplit=1)
     if len(args) < 2:
         await message.answer("Использование: /city_del Название города")
@@ -122,6 +130,8 @@ async def cmd_city_del(message: Message):
 
 @router.message(Command("weather_time"))
 async def cmd_weather_time(message: Message, access: AccessPolicy):
+    if message.from_user is None or message.text is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
 
@@ -149,6 +159,9 @@ async def cmd_weather_time(message: Message, access: AccessPolicy):
 
 @router.callback_query(F.data == "weather:add_city")
 async def cb_weather_add_city(callback: CallbackQuery, state: FSMContext):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await state.set_state(WeatherAddCity.waiting_city)
     await safe_edit_text(callback.message, 
         "🏙️ Напиши название города:",
@@ -174,6 +187,9 @@ async def process_add_city(message: Message, state: FSMContext):
 
 @router.callback_query(F.data == "weather:del_city")
 async def cb_weather_del_city(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     cities = await weather_repo.get_weather_cities(callback.message.chat.id)
     if not cities:
         await safe_edit_text(callback.message, "Нет городов.", reply_markup=weather_menu_kb())
@@ -188,6 +204,9 @@ async def cb_weather_del_city(callback: CallbackQuery):
 
 @router.callback_query(F.data.startswith("weather:remove:"))
 async def cb_weather_remove_city(callback: CallbackQuery):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     city = callback.data.split(":", 2)[2]
     await weather_repo.remove_weather_city(callback.message.chat.id, city)
     cities = await weather_repo.get_weather_cities(callback.message.chat.id)

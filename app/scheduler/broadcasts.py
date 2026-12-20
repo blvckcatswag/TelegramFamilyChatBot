@@ -23,7 +23,7 @@ async def broadcast_weather(bot: Bot):
     from app.services.weather.handler import get_weather_for_chat
     from app.services.electricity import morning_summary
 
-    power_cache = {}
+    power_cache: dict = {}
     chats = await chats_repo.get_all_active_chats()
     for chat in chats:
         chat_id = chat["chat_id"]

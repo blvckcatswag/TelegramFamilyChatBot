@@ -4,7 +4,8 @@ from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 
-from app.utils.helpers import safe_edit_text
+from app.texts.core import BUTTON_UNAVAILABLE
+from app.utils.helpers import accessible_message, safe_edit_text
 from .cat_service import play_cat
 
 router = Router()
@@ -32,6 +33,9 @@ async def _send_cat(message: Message, bot: Bot, user_id: int, action: str):
 
 async def _edit_cat(callback: CallbackQuery, action: str):
     """Callback path: edit the callback message, use correct user_id."""
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     try:
         text = await play_cat(
             callback.message.chat.id, callback.from_user.id, action,
@@ -46,16 +50,22 @@ async def _edit_cat(callback: CallbackQuery, action: str):
 
 @router.message(Command("cat"))
 async def cmd_cat(message: Message, bot: Bot):
+    if message.from_user is None:
+        return
     await _send_cat(message, bot, message.from_user.id, "feed")
 
 
 @router.message(Command("cat_pet"))
 async def cmd_cat_pet(message: Message, bot: Bot):
+    if message.from_user is None:
+        return
     await _send_cat(message, bot, message.from_user.id, "pet")
 
 
 @router.message(Command("cat_play"))
 async def cmd_cat_play(message: Message, bot: Bot):
+    if message.from_user is None:
+        return
     await _send_cat(message, bot, message.from_user.id, "play")
 
 

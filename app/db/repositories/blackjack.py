@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from typing import Literal
 
 from app.db import database
 from app.db.repositories._rows import record, records
@@ -45,7 +46,7 @@ async def update_blackjack_balance(chat_id: int, user_id: int, delta: int, outco
     )
 
 
-async def claim_weekly_credits(chat_id: int, user_id: int) -> bool | datetime:
+async def claim_weekly_credits(chat_id: int, user_id: int) -> Literal[True] | datetime:
     """Serialize claims on the profile row (SQLite uses BEGIN IMMEDIATE)."""
     db = await database.get_db()
     async with db.transaction() as conn:

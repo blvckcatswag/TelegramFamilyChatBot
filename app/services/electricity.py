@@ -8,10 +8,12 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from app.texts.core import BUTTON_UNAVAILABLE
+from app.utils.helpers import accessible_message
 from app.bot.keyboards.labels import ELECTRICITY
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db.database import get_db
@@ -82,7 +84,7 @@ def describe(data, now):
             label = STATUS.get(group.get("next_state"), STATUS["unknown"])
             rows.append(f"{change:%H:%M} · {label} (через {minutes // 60} ч {minutes % 60} мин)")
     for kind, title in (("off", "Без света"), ("maybe", "Возможны отключения")):
-        periods = []
+        periods: list[tuple[datetime, datetime]] = []
         for slot in group.get("today") or []:
             if slot["kind"] != kind:
                 continue
@@ -243,7 +245,7 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
     return "\n\n".join(rows), kb.adjust(3, 3, 1, 1, 2).as_markup()
 
 
-_locks = WeakValueDictionary()
+_locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
 logger = logging.getLogger(__name__)
 
 
@@ -256,13 +258,18 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
     async with chat_lock(chat):
         db = await get_db()
         card = await db.fetchrow("SELECT * FROM ElectricityCard WHERE chat_id=$1", chat)
-        if not card and not message and not source_id:
+        if card is None and not message and not source_id:
             return
-        owner = user if user is not None else card["user_id"]
+        if user is None:
+            if card is None:
+                return
+            owner = card["user_id"]
+        else:
+            owner = user
         # Explicit requests must be visible at the bottom of a busy chat.
         previous = card["message_id"] if card else None
         target = None if message is not None else (previous or source_id)
-        candidates = []
+        candidates: list[tuple[str, str, str, dict]] = []
         text, markup = await render(chat, owner, {} if cache is None else cache,
                                     candidates=candidates)
         if target:
@@ -308,7 +315,7 @@ async def refresh_cards(bot):
     await db.execute("DELETE FROM ElectricityPlan WHERE day < $1", datetime.now(KYIV).date().isoformat())
     await db.execute("DELETE FROM ElectricityAlert WHERE starts < $1",
                      int(datetime.now(KYIV).timestamp()) - 86400)
-    cache = {}
+    cache: dict = {}
     failures = 0
     for row in await db.fetch("SELECT chat_id FROM ElectricityCard"):
         try:
@@ -323,6 +330,8 @@ async def refresh_cards(bot):
 @router.message(Command("bot_svet"))
 @router.message(F.text.casefold().in_({ELECTRICITY.casefold(), "бот свет", "бот світло", "bot svet"}))
 async def svet(message: Message, command: CommandObject | None = None):
+    if message.from_user is None:
+        return
     if command and command.args:
         args = command.args.lower().replace(",", ".").split()
         city = next((k for k, (name, _, _) in CITIES.items() if name.lower() == args[0]), None) if args else None
@@ -335,6 +344,9 @@ async def svet(message: Message, command: CommandObject | None = None):
 
 @router.callback_query(F.data.startswith("sv:"))
 async def choose(callback: CallbackQuery):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     _, city, *args = callback.data.split(":")
     chat = callback.message.chat.id
     user = callback.from_user.id
@@ -367,7 +379,8 @@ async def choose(callback: CallbackQuery):
         kb.button(text=line, callback_data=f"sv:{city}:{line}")
     kb.button(text="Назад", callback_data="sv:refresh")
     try:
-        await callback.message.edit_reply_markup(reply_markup=kb.adjust(4, 4, 4, 1).as_markup())
+        markup = InlineKeyboardMarkup(inline_keyboard=kb.adjust(4, 4, 4, 1).export())
+        await callback.message.edit_reply_markup(reply_markup=markup)
     except TelegramBadRequest as exc:
         if "message is not modified" not in str(exc).lower():
             raise
