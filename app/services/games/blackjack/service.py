@@ -1,6 +1,7 @@
 """Own active rounds and their timeouts for one dispatcher."""
 import asyncio
 from collections.abc import Awaitable, Callable
+from contextlib import contextmanager
 from copy import deepcopy
 from dataclasses import dataclass
 from typing import Protocol
@@ -27,6 +28,7 @@ class Session:
     game: BlackjackGame | None = None
     timer: asyncio.Task | None = None
     busy: bool = False
+    needs_refresh: bool = False
 
 
 class BlackjackService:
@@ -51,6 +53,34 @@ class BlackjackService:
 
     def release(self, key: Key):
         self._opening.pop(key, None)
+
+    @contextmanager
+    def updating_display(self, key: Key, message_id: int):
+        """Не принимаем ход со старой клавиатуры до окончания обновления."""
+        session = self.sessions.get(key)
+        if session is None:
+            # Баланс уже рассчитан. Не отдаём сообщение новой игре до показа итога.
+            self._opening[key] = message_id
+            try:
+                yield
+            finally:
+                self.release(key)
+            return
+        session.busy = True
+        session.needs_refresh = True
+        if session.timer:
+            session.timer.cancel()
+        try:
+            yield
+        finally:
+            session.busy = False
+            if self.sessions.get(key) is session:
+                self._arm(key, session)
+
+    def display_updated(self, key: Key):
+        session = self.sessions.get(key)
+        if session:
+            session.needs_refresh = False
 
     def open(self, key: Key, message_id: int):
         if key in self.sessions:
@@ -83,11 +113,12 @@ class BlackjackService:
             raise InvalidMove("Игра не найдена, начни заново.")
         if session.busy:
             raise InvalidMove("Дождись завершения хода.")
-        if action == "stake":
-            if session.game or stake not in STAKES:
-                raise InvalidMove("Ставка недоступна.")
-        elif not session.game or action not in ("hit", "stand", "double"):
-            raise InvalidMove("Ход недоступен.")
+        if not session.needs_refresh:
+            if action == "stake":
+                if session.game or stake not in STAKES:
+                    raise InvalidMove("Ставка недоступна.")
+            elif not session.game or action not in ("hit", "stand", "double"):
+                raise InvalidMove("Ход недоступен.")
 
         session.busy = True
         if session.timer:
@@ -96,6 +127,9 @@ class BlackjackService:
             # Commit the new hand only after the account operation succeeds.
             game = deepcopy(session.game) if session.game else BlackjackGame(stake)
             balance = (await self.accounts.get_blackjack_profile(*key))["balance"]
+            if session.needs_refresh:
+                # Первое нажатие со старой клавиатуры только обновляет руку.
+                return game, None, balance
             if action == "stake":
                 if balance < stake:
                     raise InvalidMove("Недостаточно кредитов!")

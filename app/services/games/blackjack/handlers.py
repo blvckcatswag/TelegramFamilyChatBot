@@ -1,9 +1,10 @@
 import logging
+from asyncio import sleep
 
 from aiogram import Bot, F, Router
-from aiogram.exceptions import TelegramAPIError
+from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import Command
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
 from app.texts.core import BUTTON_UNAVAILABLE
 from app.db.repositories import settings
@@ -16,6 +17,42 @@ from .views import _borrow_kb, _play_again_kb, _stake_kb, render_round
 
 router = Router()
 logger = logging.getLogger(__name__)
+
+
+async def _ack(callback: CallbackQuery, text: str | None = None, *, alert: bool = False) -> None:
+    try:
+        await callback.answer(text, show_alert=alert)
+    except TelegramAPIError:
+        # Ошибка подтверждения кнопки не должна прерывать показ уже сделанного хода.
+        logger.warning("Не удалось подтвердить кнопку блэкджека")
+
+
+async def _display(message: Message, callback: CallbackQuery | None,
+                   text: str, keyboard: InlineKeyboardMarkup) -> int | None:
+    """Повторяем только запрос к Telegram, не ход и не списание ставки."""
+    remaining = 60
+    for attempt in range(3):
+        try:
+            if callback is None:
+                sent = await message.answer(text, reply_markup=keyboard, parse_mode="HTML")
+                return sent.message_id
+            await safe_edit_text(message, text, reply_markup=keyboard, parse_mode="HTML")
+            if not attempt:
+                await _ack(callback)
+            return message.message_id
+        except TelegramRetryAfter as exc:
+            delay = max(1, exc.retry_after)
+            retry = attempt < 2 and delay <= remaining
+            if callback and not attempt:
+                notice = (f"Telegram ограничил обновления. Повторю через {delay} с."
+                          if retry else f"Пауза Telegram. Попробуй снова через {delay} с.")
+                await _ack(callback, notice)
+            if not retry:
+                logger.warning("Лимит Telegram в блэкджеке, пауза %s с", delay)
+                return None
+            remaining -= delay
+            await sleep(delay)
+    return None
 
 
 async def show_timeout(bot: Bot, chat_id: int, message_id: int):
@@ -45,7 +82,7 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
 
     async def notify(text: str):
         if callback:
-            await callback.answer(text, show_alert=True)
+            await _ack(callback, text, alert=True)
         else:
             await message.answer(text)
 
@@ -63,18 +100,11 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
         else:
             text = f"🃏 <b>Блэкджек</b>\n\n💰 Баланс: {balance}💰\n\nВыбери ставку:"
             kb = _stake_kb(profile)
-        if callback:
-            await safe_edit_text(message, text, reply_markup=kb, parse_mode="HTML")
-            message_id = message.message_id
-        else:
-            sent = await message.answer(text, reply_markup=kb, parse_mode="HTML")
-            message_id = sent.message_id
-        if balance > 0:
+        message_id = await _display(message, callback, text, kb)
+        if balance > 0 and message_id is not None:
             blackjack.open(key, message_id)
     finally:
         blackjack.release(key)
-    if callback:
-        await callback.answer()
 
 
 @router.callback_query(F.data.startswith("bj:stake:"))
@@ -89,8 +119,9 @@ async def play(callback: CallbackQuery, blackjack: BlackjackService):
     try:
         state = await blackjack.move(key, callback.message.message_id, action, stake)
     except InvalidMove as error:
-        await callback.answer(str(error), show_alert=True)
+        await _ack(callback, str(error), alert=True)
         return
-    await callback.answer()
-    text, keyboard = render_round(*state)
-    await safe_edit_text(callback.message, text, reply_markup=keyboard, parse_mode="HTML")
+    with blackjack.updating_display(key, callback.message.message_id):
+        text, keyboard = render_round(*state)
+        if await _display(callback.message, callback, text, keyboard) is not None:
+            blackjack.display_updated(key)
