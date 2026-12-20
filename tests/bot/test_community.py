@@ -60,7 +60,11 @@ async def test_reaction_dedup(setup_chat):
 
 @pytest.mark.asyncio
 async def test_awards_save_and_retrieve(setup_chat):
-    await repo.save_award(CHAT_ID, 2026, 3, "cactus_king", USER_ID_1, "50 см")
+    from app.models.awards import Award, Month
+
+    await repo.awards.save_month(CHAT_ID, Month(2026, 3), [
+        Award("cactus_king", USER_ID_1, "50 см", "Alice"),
+    ], announce=False)
     awards = await repo.get_awards(CHAT_ID, 2026, 3)
     assert len(awards) == 1
     assert awards[0]["award_type"] == "cactus_king"

@@ -91,15 +91,26 @@ async def check_birthdays(bot: Bot):
 
 
 async def monthly_awards_job(bot: Bot):
-    from app.services.awards.handler import publish_monthly_awards
-    chats = await chats_repo.get_all_active_chats()
-    for chat in chats:
+    from app.db.repositories import awards as repo
+    from app.services.awards.service import AwardsService
+    from app.services.awards.views import from_rows, render
+
+    service = AwardsService()
+    now = now_kyiv()
+    for chat in await chats_repo.get_all_active_chats():
+        chat_id = chat["chat_id"]
         try:
-            await publish_monthly_awards(bot, chat["chat_id"])
+            await service.recover(chat_id, now)
+            delivery = await repo.claim_delivery(chat_id)
+            if delivery:
+                month, lease = delivery
+                rows = await repo.get_awards(chat_id, month.year, month.month)
+                await bot.send_message(chat_id, render(month, from_rows(rows)), parse_mode="HTML")
+                await repo.delivered(chat_id, month, lease)
         except TelegramForbiddenError:
-            await chats_repo.set_chat_active(chat["chat_id"], False)
-        except Exception as e:
-            logger.error(f"Monthly awards failed for {chat['chat_id']}: {e}")
+            await chats_repo.set_chat_active(chat_id, False)
+        except Exception:
+            logger.exception("Monthly awards failed")
 
 
 async def weekly_stats_job(bot: Bot):

@@ -4,7 +4,7 @@ from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.services.games.roulette.service import RouletteService
-from app.utils.helpers import KYIV_TZ
+from app.utils.helpers import KYIV_TZ, now_kyiv
 
 from . import jobs
 from .execution import BotExecutor, JobContext
@@ -46,9 +46,10 @@ def setup_cron_jobs(s: AsyncIOScheduler, weather_time: str):
     # Birthday check — every day at 08:00 Kyiv
     s.add_job(jobs.check_birthdays, "cron", hour=8, minute=0, id="birthday_check", replace_existing=True)
 
-    # Monthly awards — last day of month at 20:00 Kyiv
-    s.add_job(jobs.monthly_awards_job, "cron", day="last", hour=20, minute=0,
-              id="monthly_awards", replace_existing=True)
+    # Проверяем пропуски при запуске и каждое утро после закрытия месяца.
+    s.add_job(jobs.monthly_awards_job, "cron", hour=9, minute=0, next_run_time=now_kyiv(),
+              id="monthly_awards", replace_existing=True, misfire_grace_time=None,
+              coalesce=True, max_instances=1)
 
     # Cleanup old MessageAuthor records (older than 30 days) — every 1st of month at 03:00 Kyiv
     s.add_job(jobs.cleanup_message_authors, "cron", day=1, hour=3, minute=0,

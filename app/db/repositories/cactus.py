@@ -1,4 +1,5 @@
 from app.db import database
+from app.db.repositories.activity import add_points
 from app.db.repositories._rows import records
 from app.models.games import Cactus
 from app.models.rankings import CactusRank
@@ -26,16 +27,21 @@ async def get_cactus(chat_id: int, user_id: int) -> Cactus:
 async def update_cactus(chat_id: int, user_id: int, height_cm: int, today: str,
                         waters_today: int | None = None) -> None:
     db = await database.get_db()
-    if waters_today is not None:
-        await db.execute(
-            "UPDATE GameCactus SET height_cm=$1, last_play_date=$2, total_plays=total_plays+1, waters_today=$3 WHERE chat_id=$4 AND user_id=$5",
-            height_cm, today, waters_today, chat_id, user_id,
-        )
-    else:
-        await db.execute(
-            "UPDATE GameCactus SET height_cm=$1, last_play_date=$2, total_plays=total_plays+1 WHERE chat_id=$3 AND user_id=$4",
-            height_cm, today, chat_id, user_id,
-        )
+    async with db.transaction() as conn:
+        query = "SELECT height_cm FROM GameCactus WHERE chat_id=$1 AND user_id=$2"
+        previous = await conn.fetchval(query + (" FOR UPDATE" if db.is_postgres else ""), chat_id, user_id)
+        if waters_today is not None:
+            await conn.execute(
+                "UPDATE GameCactus SET height_cm=$1, last_play_date=$2, total_plays=total_plays+1, waters_today=$3 WHERE chat_id=$4 AND user_id=$5",
+                height_cm, today, waters_today, chat_id, user_id,
+            )
+        else:
+            await conn.execute(
+                "UPDATE GameCactus SET height_cm=$1, last_play_date=$2, total_plays=total_plays+1 WHERE chat_id=$3 AND user_id=$4",
+                height_cm, today, chat_id, user_id,
+            )
+        if previous is not None:
+            await add_points(conn, chat_id, user_id, today, "cactus_king", max(0, height_cm - previous))
 
 
 async def reset_cactus(chat_id: int, user_id: int) -> None:

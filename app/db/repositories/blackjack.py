@@ -2,6 +2,7 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from app.db import database
+from app.db.repositories.activity import add_points
 from app.db.repositories._rows import record, records
 from app.models.games import BlackjackProfile
 from app.models.rankings import BlackjackRank, Lender
@@ -29,21 +30,29 @@ async def update_blackjack_balance(chat_id: int, user_id: int, delta: int, outco
     """outcome: 'win' | 'loss' | 'draw'. Atomic SQL update."""
     db = await database.get_db()
     await get_blackjack_profile(chat_id, user_id)  # ensure row exists
-    return await db.write_returning(
-        """UPDATE BlackjackProfile
-           SET balance = GREATEST(0, balance + $1),
-               max_balance = GREATEST(max_balance, GREATEST(0, balance + $1)),
-               total_games = total_games + 1,
-               wins = wins + $2,
-               losses = losses + $3,
-               draws = draws + $4
-           WHERE chat_id = $5 AND user_id = $6 RETURNING balance""",
-        delta,
-        1 if outcome == "win" else 0,
-        1 if outcome == "loss" else 0,
-        1 if outcome == "draw" else 0,
-        chat_id, user_id,
-    )
+    async with db.transaction() as conn:
+        query = "SELECT balance FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"
+        before = await conn.fetchval(query + (" FOR UPDATE" if db.is_postgres else ""), chat_id, user_id)
+        balance = await conn.fetchval(
+            """UPDATE BlackjackProfile
+               SET balance = GREATEST(0, balance + $1),
+                   max_balance = GREATEST(max_balance, GREATEST(0, balance + $1)),
+                   total_games = total_games + 1,
+                   wins = wins + $2,
+                   losses = losses + $3,
+                   draws = draws + $4
+               WHERE chat_id = $5 AND user_id = $6 RETURNING balance""",
+            delta,
+            1 if outcome == "win" else 0,
+            1 if outcome == "loss" else 0,
+            1 if outcome == "draw" else 0,
+            chat_id, user_id,
+        )
+        day = now_kyiv().date().isoformat()
+        await add_points(conn, chat_id, user_id, day, "blackjack_profit", balance - before)
+        if outcome == "win":
+            await add_points(conn, chat_id, user_id, day, "blackjack_wins", 1)
+        return balance
 
 
 async def claim_weekly_credits(chat_id: int, user_id: int) -> Literal[True] | datetime:

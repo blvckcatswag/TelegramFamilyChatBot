@@ -97,7 +97,6 @@ from .reactions import (
     get_clown_reactions_top as get_clown_reactions_top,
 )
 from .awards import (
-    save_award as save_award,
     get_awards as get_awards,
     get_all_awards as get_all_awards,
 )

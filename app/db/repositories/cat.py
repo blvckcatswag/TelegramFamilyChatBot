@@ -1,4 +1,5 @@
 from app.db import database
+from app.db.repositories.activity import add_points
 from app.db.repositories._rows import records
 from app.models.games import Cat
 from app.models.rankings import CatRank
@@ -46,10 +47,15 @@ async def update_cat(chat_id: int, user_id: int, mood_score: int, today: str,
 
     parts_str = ", ".join(parts)
     args.extend([chat_id, user_id])
-    await db.execute(
-        f"UPDATE GameCat SET {parts_str} WHERE chat_id=${idx} AND user_id=${idx + 1}",
-        *args,
-    )
+    async with db.transaction() as conn:
+        query = "SELECT mood_score FROM GameCat WHERE chat_id=$1 AND user_id=$2"
+        previous = await conn.fetchval(query + (" FOR UPDATE" if db.is_postgres else ""), chat_id, user_id)
+        await conn.execute(
+            f"UPDATE GameCat SET {parts_str} WHERE chat_id=${idx} AND user_id=${idx + 1}",
+            *args,
+        )
+        if previous is not None:
+            await add_points(conn, chat_id, user_id, today, "cat_lover", max(0, mood_score - previous))
 
 
 async def decay_cat_affinity() -> int:
