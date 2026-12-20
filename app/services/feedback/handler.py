@@ -255,16 +255,23 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
         await target.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
+def _private_admin_chat(message: Message | None) -> bool:
+    return bool(message and message.chat.type == "private" and message.chat.id == cfg.SUPERADMIN_ID)
+
+
 @router.message(Command("backlog"))
 async def cmd_backlog(message: Message) -> None:
     if message.from_user.id != cfg.SUPERADMIN_ID:
+        return
+    if not _private_admin_chat(message):
+        await message.answer("Список обращений доступен только в личном чате с ботом.")
         return
     await _show_backlog(message)
 
 
 @router.callback_query(F.data.startswith("backlog:page:"))
 async def cb_backlog_page(callback: CallbackQuery) -> None:
-    if callback.from_user.id != cfg.SUPERADMIN_ID:
+    if callback.from_user.id != cfg.SUPERADMIN_ID or not _private_admin_chat(callback.message):
         await callback.answer()
         return
     page = int(callback.data.split(":")[2])
@@ -273,7 +280,7 @@ async def cb_backlog_page(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data.startswith("backlog:close:"))
 async def cb_backlog_close(callback: CallbackQuery) -> None:
-    if callback.from_user.id != cfg.SUPERADMIN_ID:
+    if callback.from_user.id != cfg.SUPERADMIN_ID or not _private_admin_chat(callback.message):
         await callback.answer()
         return
     feedback_id = int(callback.data.split(":")[2])

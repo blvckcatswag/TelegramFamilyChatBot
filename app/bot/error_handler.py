@@ -35,36 +35,14 @@ async def global_error_handler(event: ErrorEvent, bot: Bot) -> None:
                 logger.exception("Failed to migrate chat %s -> %s", old_chat_id, new_chat_id)
         return
 
-    tb = "".join(traceback.format_exception(type(exc), exc, exc.__traceback__))
-
-    logger.error("Unhandled exception:\n%s", tb)
-
+    frames = traceback.extract_tb(exc.__traceback__)
+    locations = [f"{frame.name}:{frame.lineno}" for frame in frames[-10:]]
+    summary = "\n".join([type(exc).__name__, *locations])
+    logger.error("Unhandled exception: %s", summary)
     if not cfg.SUPERADMIN_ID:
         return
 
-    update = event.update
-    context_parts = []
-
-    if update.message:
-        msg = update.message
-        context_parts.append(f"chat: {msg.chat.id} ({msg.chat.title or msg.chat.full_name})")
-        if msg.from_user:
-            context_parts.append(f"user: @{msg.from_user.username} ({msg.from_user.id})")
-        context_parts.append(f"text: {(msg.text or '')[:80]}")
-    elif update.callback_query:
-        cb = update.callback_query
-        context_parts.append(f"callback: {cb.data}")
-        if cb.from_user:
-            context_parts.append(f"user: @{cb.from_user.username} ({cb.from_user.id})")
-
-    context = "\n".join(context_parts)
-    tb_preview = tb[-2500:] if len(tb) > 2500 else tb
-
-    text = (
-        "🚨 <b>Необработанная ошибка</b>\n\n"
-        f"<pre>{escape(context)}</pre>\n\n"
-        f"<pre>{escape(tb_preview)}</pre>"
-    )
+    text = f"🚨 <b>Необработанная ошибка</b>\n\n<pre>{escape(summary)}</pre>"
 
     try:
         await bot.send_message(cfg.SUPERADMIN_ID, text)

@@ -124,6 +124,9 @@ def generate_html(items: list[dict]) -> str:
 async def cmd_export_bugs(message: Message) -> None:
     if message.from_user.id != cfg.SUPERADMIN_ID:
         return
+    if message.chat.type != "private" or message.chat.id != message.from_user.id:
+        await message.answer("Экспорт доступен только в личном чате с ботом.")
+        return
 
     args = (message.text or "").split()[1:]
     status_filter = None

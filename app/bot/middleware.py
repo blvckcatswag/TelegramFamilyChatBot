@@ -1,5 +1,7 @@
 from typing import Any, Awaitable, Callable, Dict
-import sentry_sdk
+from collections import OrderedDict, deque
+from time import monotonic
+from app.config import settings as cfg
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery
 from app.db import repositories as repo
@@ -33,7 +35,7 @@ class RegisterMiddleware(BaseMiddleware):
             if await repo.is_chat_banned(chat_id):
                 return
 
-            await repo.get_or_create_chat(chat_id, chat_title, user.id)
+            await repo.get_or_create_chat(chat_id, chat_title)
             await repo.get_or_create_user(
                 user.id, chat_id, user.username, user.first_name,
                 last_name=user.last_name,
@@ -41,9 +43,12 @@ class RegisterMiddleware(BaseMiddleware):
                 is_premium=bool(user.is_premium),
             )
 
-            # Track message authorship + text for reaction attribution & quotes
+            # Reaction counts need only the author. Text caching is opt-in.
             if isinstance(event, Message) and event.message_id:
-                msg_text = event.text or event.caption or None
+                msg_text = None
+                if (cfg.CACHE_GROUP_QUOTE_TEXT and event.chat.type in ("group", "supergroup")
+                        and not (event.text or event.caption or "").startswith("/")):
+                    msg_text = event.text or event.caption or None
                 media_type = None
                 if event.photo:
                     media_type = "photo"
@@ -66,29 +71,25 @@ class RegisterMiddleware(BaseMiddleware):
         return await handler(event, data)
 
 
-class SentryContextMiddleware(BaseMiddleware):
-    """Set Sentry user/chat context on every update."""
+class RateLimitMiddleware(BaseMiddleware):
+    """Shared sliding window for messages, callbacks and reactions per process."""
 
-    async def __call__(
-        self,
-        handler: Callable[[TelegramObject, Dict[str, Any]], Awaitable[Any]],
-        event: TelegramObject,
-        data: Dict[str, Any],
-    ) -> Any:
-        user = None
-        chat = None
+    def __init__(self, limit=12, window=5, capacity=10000):
+        self.limit, self.window, self.capacity = limit, window, capacity
+        self.requests = OrderedDict()
 
-        if isinstance(event, Message):
-            user = event.from_user
-            chat = event.chat
-        elif isinstance(event, CallbackQuery) and event.message:
-            user = event.from_user
-            chat = event.message.chat
-
-        if user:
-            sentry_sdk.set_user({"id": user.id, "username": user.username})
-        if chat:
-            sentry_sdk.set_tag("chat_id", chat.id)
-            sentry_sdk.set_tag("chat_title", chat.title or chat.full_name)
-
+    async def __call__(self, handler, event, data):
+        user = getattr(event, "from_user", None) or getattr(event, "user", None)
+        if user is None:
+            return await handler(event, data)
+        now = monotonic()
+        times = self.requests.setdefault(user.id, deque())
+        self.requests.move_to_end(user.id)
+        if len(self.requests) > self.capacity:
+            self.requests.popitem(last=False)
+        while times and times[0] <= now - self.window:
+            times.popleft()
+        if len(times) >= self.limit:
+            return
+        times.append(now)
         return await handler(event, data)

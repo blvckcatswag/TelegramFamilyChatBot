@@ -159,7 +159,9 @@ async def cb_remind_list(callback: CallbackQuery):
 async def cb_remind_delete(callback: CallbackQuery):
     reminder_id = int(callback.data.split(":")[2])
     chat_id = callback.message.chat.id
-    await repo.delete_reminder(reminder_id, chat_id)
+    if not await repo.delete_reminder(reminder_id, chat_id, callback.from_user.id):
+        await callback.answer("Удалить напоминание может автор или владелец чата.", show_alert=True)
+        return
 
     from app.scheduler.jobs import remove_reminder_job
     remove_reminder_job(reminder_id)

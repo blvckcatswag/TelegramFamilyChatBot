@@ -21,7 +21,7 @@ async def get_or_create_chat(
         VALUES ($1, $2, $3)
         ON CONFLICT(chat_id) DO UPDATE SET
             title = COALESCE(EXCLUDED.title, Chat.title),
-            owner_user_id = COALESCE(EXCLUDED.owner_user_id, Chat.owner_user_id)
+            is_active = TRUE
         """,
         chat_id, title, owner_user_id,
     )
@@ -184,6 +184,34 @@ async def set_user_role(user_id: int, chat_id: int, role: str) -> None:
     await db.execute('UPDATE "User" SET role=$1 WHERE user_id=$2 AND chat_id=$3', role, user_id, chat_id)
 
 
+async def assign_owner(chat_id: int, target_id: int, *, actor_id: int | None = None,
+                       override: bool = False) -> bool:
+    """No actor means initial registration. Lock the chat on PostgreSQL."""
+    db = await get_db()
+    async def apply(conn):
+        if db.is_postgres:
+            await conn.fetchval("SELECT chat_id FROM Chat WHERE chat_id=$1 FOR UPDATE", chat_id)
+        owners = await conn.fetch(
+            """SELECT user_id FROM "User" WHERE chat_id=$1 AND role='owner'""", chat_id)
+        if actor_id is None:
+            if owners:
+                return False
+        elif not override and not any(row["user_id"] == actor_id for row in owners):
+            return False
+        if not await conn.fetchval(
+            'SELECT 1 FROM "User" WHERE chat_id=$1 AND user_id=$2', chat_id, target_id
+        ):
+            return False
+        await conn.execute(
+            """UPDATE "User" SET role=CASE WHEN user_id=$2 THEN 'owner' ELSE 'user' END
+               WHERE chat_id=$1 AND (role='owner' OR user_id=$2)""", chat_id, target_id)
+        await conn.execute("UPDATE Chat SET owner_user_id=$2 WHERE chat_id=$1", chat_id, target_id)
+        return True
+
+    async with db.owner_transaction() as conn:
+        return await apply(conn)
+
+
 async def get_user_count() -> int:
     db = await get_db()
     return await db.fetchval('SELECT COUNT(DISTINCT user_id) FROM "User"')
@@ -272,9 +300,14 @@ async def deactivate_reminder(reminder_id: int) -> None:
     await db.execute("UPDATE Reminder SET is_active=$1 WHERE id=$2", False, reminder_id)
 
 
-async def delete_reminder(reminder_id: int, chat_id: int) -> None:
+async def delete_reminder(reminder_id: int, chat_id: int, actor_id: int) -> bool:
     db = await get_db()
-    await db.execute("DELETE FROM Reminder WHERE id=$1 AND chat_id=$2", reminder_id, chat_id)
+    deleted = await db.write_returning(
+        """DELETE FROM Reminder WHERE id=$1 AND chat_id=$2 AND
+           (user_id=$3 OR EXISTS (
+              SELECT 1 FROM "User" WHERE chat_id=$2 AND user_id=$3 AND role='owner'
+           )) RETURNING id""", reminder_id, chat_id, actor_id)
+    return deleted is not None
 
 
 # ──────────────────── Birthdays ────────────────────

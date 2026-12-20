@@ -6,7 +6,7 @@ from app.bot import error_handler
 
 
 @pytest.mark.asyncio
-async def test_admin_notification_escapes_html(monkeypatch):
+async def test_admin_notification_excludes_user_input(monkeypatch, caplog):
     monkeypatch.setattr(error_handler.cfg, "SUPERADMIN_ID", 123)
     bot = AsyncMock()
     event = MagicMock(exception=ValueError("<bad> & invalid"))
@@ -14,5 +14,7 @@ async def test_admin_notification_escapes_html(monkeypatch):
     await error_handler.global_error_handler(event, bot)
     recipient, text = bot.send_message.await_args.args
     assert recipient == 123
-    assert "&lt;bad&gt; &amp; invalid" in text
-    assert "&lt;user&gt;" in text
+    assert "ValueError" in text
+    for output in (text, caplog.text):
+        assert "invalid" not in output
+        assert "user" not in output

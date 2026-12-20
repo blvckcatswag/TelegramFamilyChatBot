@@ -1,4 +1,6 @@
 from aiogram import Router, Bot
+from aiogram.exceptions import TelegramAPIError
+from html import escape
 from aiogram.filters import Command
 from aiogram.types import Message, ChatMemberUpdated
 from aiogram.filters import ChatMemberUpdatedFilter, IS_NOT_MEMBER, IS_MEMBER
@@ -30,15 +32,24 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot):
     chat_id = event.chat.id
     adder_id = event.from_user.id
 
-    # Register chat and set adder as owner
-    await repo.get_or_create_chat(chat_id, event.chat.title, adder_id)
+    if event.chat.type not in ("group", "supergroup"):
+        return
+    await repo.get_or_create_chat(chat_id, event.chat.title)
+    await repo.set_chat_active(chat_id, True)
     await repo.get_or_create_user(
-        adder_id, chat_id, event.from_user.username, event.from_user.first_name, role="owner",
+        adder_id, chat_id, event.from_user.username, event.from_user.first_name,
         last_name=event.from_user.last_name,
         language_code=event.from_user.language_code,
         is_premium=bool(event.from_user.is_premium),
     )
-    await repo.set_user_role(adder_id, chat_id, "owner")
+    try:
+        admins = await bot.get_chat_administrators(chat_id)
+    except TelegramAPIError:
+        admins = []
+    creator = next((member.user for member in admins if member.status == "creator"), None)
+    if creator:
+        await repo.get_or_create_user(creator.id, chat_id, creator.username, creator.first_name)
+        await repo.assign_owner(chat_id, creator.id)
 
     try:
         await bot.send_message(chat_id, WELCOME_MESSAGE, reply_markup=kb_start(), parse_mode="HTML")
@@ -68,15 +79,20 @@ async def cmd_transfer_owner(message: Message):
         return
 
     new_owner = message.reply_to_message.from_user
-    await repo.set_user_role(user_id, chat_id, "user")
+    if new_owner.is_bot or message.reply_to_message.sender_chat:
+        await message.answer("Выберите пользователя, а не бота или канал.")
+        return
     await repo.get_or_create_user(
         new_owner.id, chat_id, new_owner.username, new_owner.first_name,
         last_name=new_owner.last_name,
         language_code=new_owner.language_code,
         is_premium=bool(new_owner.is_premium),
     )
-    await repo.set_user_role(new_owner.id, chat_id, "owner")
-    await message.answer(f"✅ OWNER передан {new_owner.first_name}!")
+    if not await repo.assign_owner(chat_id, new_owner.id, actor_id=user_id,
+                                   override=user_id == SUPERADMIN_ID):
+        await message.answer("Не удалось передать права. Проверьте текущего владельца.")
+        return
+    await message.answer(f"✅ OWNER передан {escape(new_owner.first_name)}!")
 
 
 # ──────────────────── SUPERADMIN commands ────────────────────

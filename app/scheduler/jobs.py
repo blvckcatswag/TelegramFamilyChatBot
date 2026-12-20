@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from aiogram.exceptions import TelegramForbiddenError
 from datetime import datetime, date, timedelta
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
@@ -109,6 +110,8 @@ async def broadcast_weather():
             except Exception:
                 logger.exception("Morning electricity summary unavailable for %s", chat_id)
             await bot.send_message(chat_id, f"🌅 <b>Доброе утро!</b>\n\n{text}", parse_mode="HTML")
+        except TelegramForbiddenError:
+            await repo.set_chat_active(chat_id, False)
         except asyncio.TimeoutError:
             logger.warning("Weather broadcast timed out for chat %s", chat_id)
         except Exception as e:
@@ -175,6 +178,8 @@ async def monthly_awards_job():
     for chat in chats:
         try:
             await publish_monthly_awards(bot, chat["chat_id"])
+        except TelegramForbiddenError:
+            await repo.set_chat_active(chat["chat_id"], False)
         except Exception as e:
             logger.error(f"Monthly awards failed for {chat['chat_id']}: {e}")
 
@@ -268,6 +273,8 @@ async def weekly_stats_job():
                 f"<b>⚔️ Дуэли:</b>\n{fmt_list(duel_top, 'wins', 'побед')}"
             )
             await bot.send_message(chat_id, text, parse_mode="HTML")
+        except TelegramForbiddenError:
+            await repo.set_chat_active(chat_id, False)
         except Exception as e:
             logger.error(f"Weekly stats failed for {chat_id}: {e}")
 

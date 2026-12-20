@@ -48,6 +48,48 @@ async def setup_chat():
 # ──────────────────── 1. Reminders ────────────────────
 
 @pytest.mark.asyncio
+async def test_owner_registration_and_transfer(setup_chat):
+    assert not await repo.assign_owner(CHAT_ID, USER_ID_2)
+    assert not await repo.assign_owner(CHAT_ID, USER_ID_2, actor_id=USER_ID_2)
+    assert await repo.assign_owner(CHAT_ID, USER_ID_2, actor_id=USER_ID_1)
+    assert not await repo.assign_owner(CHAT_ID, USER_ID_1, actor_id=USER_ID_1)
+    assert await repo.get_user_role(USER_ID_2, CHAT_ID) == "owner"
+    assert await repo.get_user_role(USER_ID_1, CHAT_ID) == "user"
+    chat = await repo.get_or_create_chat(CHAT_ID, "Test", USER_ID_1)
+    assert chat["owner_user_id"] == USER_ID_2
+
+
+@pytest.mark.asyncio
+async def test_bot_added_uses_verified_creator():
+    from app.services.admin.handler import on_bot_added
+    from aiogram.types import User
+    adder = User(id=USER_ID_2, first_name="Member", is_bot=False)
+    creator = User(id=USER_ID_1, first_name="Creator", is_bot=False)
+    event = MagicMock(from_user=adder, chat=MagicMock(id=CHAT_ID, type="group"))
+    event.chat.title = "Group"
+    bot = AsyncMock()
+    bot.get_chat_administrators.return_value = []
+    await on_bot_added(event, bot)
+    assert await repo.get_user_role(USER_ID_2, CHAT_ID) == "user"
+    bot.get_chat_administrators.return_value = [MagicMock(status="creator", user=creator)]
+    await on_bot_added(event, bot)
+    assert await repo.get_user_role(USER_ID_1, CHAT_ID) == "owner"
+    assert await repo.get_user_role(USER_ID_2, CHAT_ID) == "user"
+
+
+@pytest.mark.asyncio
+async def test_reminder_delete_permissions(setup_chat):
+    rid = await repo.create_reminder(CHAT_ID, USER_ID_2, "Own", "2030-01-01T10:00:00")
+    assert not await repo.delete_reminder(rid, CHAT_ID, 333333)
+    assert not await repo.delete_reminder(rid, -9, USER_ID_2)
+    assert len(await repo.get_active_reminders(CHAT_ID)) == 1
+    assert await repo.delete_reminder(rid, CHAT_ID, USER_ID_2)
+    assert not await repo.delete_reminder(rid, CHAT_ID, USER_ID_2)
+    rid = await repo.create_reminder(CHAT_ID, USER_ID_2, "Other", "2030-01-01T10:00:00")
+    assert await repo.delete_reminder(rid, CHAT_ID, USER_ID_1)
+
+
+@pytest.mark.asyncio
 async def test_reminder_create_and_retrieve(setup_chat):
     rid = await repo.create_reminder(CHAT_ID, USER_ID_1, "Test reminder", "2026-12-25T09:00:00")
     assert rid is not None
@@ -69,7 +111,7 @@ async def test_reminder_deactivate(setup_chat):
 @pytest.mark.asyncio
 async def test_reminder_delete(setup_chat):
     rid = await repo.create_reminder(CHAT_ID, USER_ID_1, "To delete", "2026-12-25T09:00:00")
-    await repo.delete_reminder(rid, CHAT_ID)
+    assert await repo.delete_reminder(rid, CHAT_ID, USER_ID_1)
 
     reminders = await repo.get_active_reminders(CHAT_ID)
     assert len(reminders) == 0

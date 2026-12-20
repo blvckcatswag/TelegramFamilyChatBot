@@ -1,4 +1,5 @@
 import asyncio
+from contextlib import asynccontextmanager
 import logging
 from aiogram import Bot, Dispatcher
 from aiogram.enums import ParseMode
@@ -11,7 +12,7 @@ from app.config.logging_config import setup_logging
 from app.config import settings as cfg
 from app.config.settings import BOT_TOKEN
 from app.db.database import init_db, close_db
-from app.bot.middleware import RegisterMiddleware, SentryContextMiddleware
+from app.bot.middleware import RegisterMiddleware, RateLimitMiddleware
 from app.bot.error_handler import router as error_router
 from app.bot.handlers_core import router as core_router
 from app.services.games.cactus import router as cactus_router
@@ -38,26 +39,32 @@ from app.scheduler.jobs import get_scheduler, set_bot, setup_cron_jobs, restore_
 setup_logging()
 logger = logging.getLogger(__name__)
 
+def sanitize_event(event, hint):
+    """Keep stack locations only. Exception strings and logs may contain chat data."""
+    clean = {key: event[key] for key in ("event_id", "timestamp", "level", "environment",
+                                         "platform", "release") if key in event}
+    errors = []
+    for exc in event.get("exception", {}).get("values", []):
+        frames = [{k: frame[k] for k in ("module", "function", "lineno") if k in frame}
+                  for frame in exc.get("stacktrace", {}).get("frames", [])]
+        errors.append({"type": exc.get("type", "Error"), "stacktrace": {"frames": frames}})
+    if errors:
+        clean["exception"] = {"values": errors}
+    else:
+        clean["message"] = "Bot error"
+    return clean
+
+
 if cfg.SENTRY_DSN:
-    import re
-
-    _token_re = re.compile(r"bot\d+:[A-Za-z0-9_-]+")
-
-    def _scrub_token(event, hint):
-        """Remove bot token from all URLs in the event before sending to Sentry."""
-        raw = str(event)
-        if "api.telegram.org" in raw:
-            import json
-            event_str = _token_re.sub("bot[REDACTED]", json.dumps(event))
-            event = json.loads(event_str)
-        return event
-
     sentry_sdk.init(
         dsn=cfg.SENTRY_DSN,
-        traces_sample_rate=0,   # disable performance tracing — it logs HTTP URLs with token
+        traces_sample_rate=0,
         environment="production",
-        before_send=_scrub_token,
-        before_send_transaction=_scrub_token,
+        send_default_pii=False,
+        include_local_variables=False,
+        max_breadcrumbs=0,
+        before_send=sanitize_event,
+        before_send_transaction=lambda event, hint: None,
     )
     logger.info("Sentry initialized.")
 
@@ -91,17 +98,50 @@ BOT_COMMANDS = [
 ]
 
 
+@asynccontextmanager
+async def polling_lock(database_url: str, bot_id: int):
+    """Serialize overlapping deployments on a dedicated PostgreSQL session."""
+    if not database_url.startswith(("postgresql://", "postgres://")):
+        yield
+        return
+
+    import asyncpg
+    conn = await asyncpg.connect(database_url)
+    task = asyncio.current_task()
+
+    def lost_lock(_conn):
+        logger.error("Polling lock connection lost, stopping worker")
+        task.cancel()
+
+    try:
+        logger.info("Waiting for exclusive polling lock")
+        await conn.execute("SELECT pg_advisory_lock($1::bigint)", bot_id)
+        conn.add_termination_listener(lost_lock)
+        try:
+            yield
+        finally:
+            conn.remove_termination_listener(lost_lock)
+    finally:
+        await conn.close(timeout=5)
+
+
 async def main():
     if not BOT_TOKEN:
         logger.error("BOT_TOKEN is not set! Check your .env file.")
         return
 
     bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    async with polling_lock(cfg.DATABASE_URL, bot.id):
+        await run_bot(bot)
+
+
+async def run_bot(bot: Bot):
     dp = Dispatcher(storage=MemoryStorage())
 
     # Register middleware
-    dp.message.middleware(SentryContextMiddleware())
-    dp.callback_query.middleware(SentryContextMiddleware())
+    limiter = RateLimitMiddleware()
+    for observer in (dp.message, dp.callback_query, dp.message_reaction):
+        observer.outer_middleware(limiter)
     dp.message.middleware(RegisterMiddleware())
     dp.callback_query.middleware(RegisterMiddleware())
 

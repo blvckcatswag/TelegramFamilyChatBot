@@ -4,6 +4,7 @@ Unified database layer: PostgreSQL (asyncpg) for production, SQLite (aiosqlite) 
 All queries use $1, $2 style placeholders. For SQLite they are auto-converted to ?.
 """
 import re
+from contextlib import asynccontextmanager
 import logging
 
 logger = logging.getLogger(__name__)
@@ -16,6 +17,7 @@ class Database:
         self._pg_pool = None
         self._sqlite = None
         self._is_postgres = False
+        self._in_transaction = False
 
     @property
     def is_postgres(self) -> bool:
@@ -30,6 +32,7 @@ class Database:
         else:
             import aiosqlite
             path = url.replace("sqlite:///", "")
+            self._sqlite_path = path
             self._sqlite = await aiosqlite.connect(path)
             self._sqlite.row_factory = aiosqlite.Row
             await self._sqlite.execute("PRAGMA journal_mode=WAL")
@@ -109,8 +112,45 @@ class Database:
                 query = re.sub(r'\s+RETURNING\s+\S+', '', query, flags=re.IGNORECASE)
             cursor = await self._sqlite.execute(query, args)
             await cursor.close()
-            await self._sqlite.commit()
+            if not self._in_transaction:
+                await self._sqlite.commit()
             return cursor.lastrowid
+
+    @asynccontextmanager
+    async def owner_transaction(self):
+        if self._is_postgres:
+            async with self._pg_pool.acquire() as conn, conn.transaction():
+                yield conn
+            return
+        # Isolate the writes from commits on the shared SQLite connection.
+        conn = self
+        if self._sqlite_path != ":memory:":
+            conn = Database()
+            await conn.connect("sqlite:///" + self._sqlite_path)
+        try:
+            await conn._sqlite.execute("BEGIN IMMEDIATE")
+            conn._in_transaction = True
+            try:
+                yield conn
+                await conn._sqlite.commit()
+            except BaseException:
+                await conn._sqlite.rollback()
+                raise
+            finally:
+                conn._in_transaction = False
+        finally:
+            if conn is not self:
+                await conn.close()
+
+    async def write_returning(self, query: str, *args):
+        """Return the first value of a conditional write, or None if no row matched."""
+        if self._is_postgres:
+            return await self.fetchval(query, *args)
+        query, args = self._q(query, args)
+        async with self._sqlite.execute(query, args) as cursor:
+            row = await cursor.fetchone()
+        await self._sqlite.commit()
+        return row[0] if row else None
 
     async def execute_many(self, query: str, args_list: list):
         """Execute query multiple times with different args."""

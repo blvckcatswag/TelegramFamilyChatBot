@@ -1,10 +1,11 @@
+from datetime import datetime
 from aiogram import Router, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram import F
 from app.db import repositories as repo
 from app.bot.keyboards import back_to_menu_kb
-from app.utils.helpers import mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
+from app.utils.helpers import KYIV_TZ, mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
 
 router = Router()
 
@@ -26,11 +27,11 @@ async def calculate_monthly_awards(chat_id: int, year: int, month: int) -> list[
     db = await get_db()
     awards = []
 
-    month_start = f"{year}-{month:02d}-01"
-    if month == 12:
-        month_end = f"{year + 1}-01-01"
-    else:
-        month_end = f"{year}-{month + 1:02d}-01"
+    month_start = datetime(year, month, 1, tzinfo=KYIV_TZ)
+    month_end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=KYIV_TZ)
+    if not db.is_postgres:
+        month_start = month_start.date().isoformat()
+        month_end = month_end.date().isoformat()
 
     # 1. Cactus king
     rows = await db.fetch(
@@ -147,10 +148,7 @@ async def publish_monthly_awards(bot: Bot, chat_id: int):
 
     lines.append("\n🎉 Поздравляем победителей!")
 
-    try:
-        await bot.send_message(chat_id, "\n".join(lines), parse_mode="HTML")
-    except Exception:
-        pass
+    await bot.send_message(chat_id, "\n".join(lines), parse_mode="HTML")
 
 
 def format_awards_list(awards: list[dict]) -> str:
