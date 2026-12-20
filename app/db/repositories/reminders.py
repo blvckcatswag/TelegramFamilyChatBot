@@ -1,4 +1,6 @@
 from app.db import database
+from app.db.repositories._rows import records
+from app.models.content import Reminder
 
 
 async def create_reminder(chat_id: int, user_id: int, text: str, run_at: str,
@@ -17,16 +19,16 @@ async def create_reminder(chat_id: int, user_id: int, text: str, run_at: str,
     return rid
 
 
-async def get_active_reminders(chat_id: int) -> list[dict]:
+async def get_active_reminders(chat_id: int) -> list[Reminder]:
     db = await database.get_db()
-    return await db.fetch(
+    return records(Reminder, await db.fetch(
         "SELECT * FROM Reminder WHERE chat_id=$1 AND is_active=$2 ORDER BY run_at", chat_id, True,
-    )
+    ))
 
 
-async def get_all_active_reminders() -> list[dict]:
+async def get_all_active_reminders() -> list[Reminder]:
     db = await database.get_db()
-    return await db.fetch("SELECT * FROM Reminder WHERE is_active=$1 ORDER BY run_at", True)
+    return records(Reminder, await db.fetch("SELECT * FROM Reminder WHERE is_active=$1 ORDER BY run_at", True))
 
 
 async def deactivate_reminder(reminder_id: int) -> None:

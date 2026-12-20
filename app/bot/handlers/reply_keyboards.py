@@ -42,6 +42,7 @@ from app.db.repositories import weather as weather_repo
 from app.texts.help import HELP_FULL, HELP_GAMES
 from app.bot.keyboards import labels
 from app.bot.keyboards.inline import settings_kb, weather_cities_delete_kb
+from app.services.quotes.views import render_quote
 from app.services.reminders.service import ReminderService
 from app.services.games.roulette.service import RouletteService
 
@@ -338,17 +339,6 @@ async def handle_del_city(message: Message):
 
 # ── Quotes ──────────────────────────────────────────────────────────
 
-_MEDIA_LABELS = {
-    "photo": "[Фото]",
-    "voice": "[Голосовое]",
-    "video_note": "[Кружочек]",
-    "video": "[Видео]",
-    "sticker": "[Стикер]",
-    "audio": "[Аудио]",
-    "document": "[Документ]",
-}
-
-
 @router.message(F.text.in_(set(labels.QUOTE_CATEGORIES.keys())))
 async def handle_quote_category(message: Message):
     logger.info("Reply KB: quote category '%s' — user=%s", message.text, message.from_user.id)
@@ -357,15 +347,8 @@ async def handle_quote_category(message: Message):
     if not quote:
         await message.answer(f"💬 Нет цитат в разделе «{message.text}».", reply_markup=kb_quotes())
         return
-    text = quote.get("text")
-    media_type = quote.get("media_type")
-    if not text and media_type:
-        text = _MEDIA_LABELS.get(media_type, "[Медиа]")
-    elif not text:
-        text = "..."
-    author = quote.get("first_name") or quote.get("username") or "Неизвестный"
     await message.answer(
-        f"💬 <i>«{text}»</i>\n— {author}",
+        render_quote(quote),
         reply_markup=kb_quotes(), parse_mode="HTML",
     )
 
@@ -399,9 +382,9 @@ async def handle_my_profile(message: Message):
     reactions_received = await reactions_repo.get_my_reactions_count(chat_id, user_id)
     text = (
         f"👤 <b>Статистика {message.from_user.first_name}</b>\n\n"
-        f"🌵 Кактус: {cactus['height_cm']} см ({cactus['total_plays']} поливов)\n"
-        f"🐈 Кот: {cat['mood_score']} очков ({cat['total_plays']} кормлений)\n"
-        f"⚔️ Дуэли: {duel_stats['wins']}/{duel_stats['total']} побед\n"
+        f"🌵 Кактус: {cactus.height_cm} см ({cactus.total_plays} поливов)\n"
+        f"🐈 Кот: {cat.mood_score} очков ({cat.total_plays} кормлений)\n"
+        f"⚔️ Дуэли: {duel_stats.wins}/{duel_stats.total} побед\n"
         f"🔫 Рулетка: выжил {roulette_survived} раз\n"
         f"👍 Реакций получено: {reactions_received}"
     )

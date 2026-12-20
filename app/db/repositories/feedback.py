@@ -4,11 +4,14 @@ from app.db import database
 async def create_feedback(user_id: int, chat_id: int, username: str | None,
                           category: str, text: str | None) -> int:
     db = await database.get_db()
-    return await db.execute(
+    rid = await db.execute(
         "INSERT INTO Feedback (user_id, chat_id, username, category, text) "
         "VALUES ($1, $2, $3, $4, $5) RETURNING id",
         user_id, chat_id, username, category, text,
     )
+    if rid is None:
+        raise RuntimeError("Insert returned no ID")
+    return rid
 
 
 async def get_open_feedback(limit: int = 5, offset: int = 0) -> list[dict]:

@@ -1,40 +1,52 @@
 """In-memory transitions for a single persisted roulette round."""
 import json
 import random
+from typing import cast
 from html import escape
 
+from app.models.roulette import Player, RouletteRow, Round
 from app.texts.roulette import ROULETTE_DEATH, ROULETTE_SURVIVE
 
 
-def _parse_game(row: dict) -> dict:
-    """Parse JSON fields from DB row into Python objects."""
-    game = dict(row)
-    for key in ("players", "play_order", "results"):
-        if isinstance(game[key], str):
-            game[key] = json.loads(game[key])
-    return game
+def _parse_game(row: RouletteRow | Round) -> Round:
+    """Decode the three JSON columns without mutating the stored row."""
+    if isinstance(row["players"], list):
+        return cast(Round, row.copy())
+    stored = cast(RouletteRow, row)
+    return Round(
+        chat_id=row["chat_id"], msg_id=row["msg_id"], phase=row["phase"],
+        players=json.loads(stored["players"]), play_order=json.loads(stored["play_order"]),
+        results=json.loads(stored["results"]), bullet_pos=row["bullet_pos"],
+        shot_count=row["shot_count"], current_idx=row["current_idx"],
+        loser_id=row["loser_id"], created_at=row["created_at"],
+    )
 
 
-def _current_player(game: dict) -> dict | None:
+def _current_player(game: Round) -> Player | None:
     order = game["play_order"]
     if not order:
         return None
     return order[game["current_idx"] % len(order)]
 
 
-def turn_id(game: dict) -> str:
+def turn_id(game: Round) -> str:
     # A shot increases shot_count; a missed turn shrinks the order.
     return f"{game['shot_count']}:{len(game['play_order'])}"
 
 
-def start(game: dict):
+def start(game: Round):
     order = game["players"].copy()
     random.shuffle(order)
-    game.update(phase="playing", play_order=order, current_idx=0, shot_count=0,
-                bullet_pos=random.randint(1, 6), results=[], loser_id=None)
+    game["phase"] = "playing"
+    game["play_order"] = order
+    game["current_idx"] = 0
+    game["shot_count"] = 0
+    game["bullet_pos"] = random.randint(1, 6)
+    game["results"] = []
+    game["loser_id"] = None
 
 
-def shoot(game: dict, solo: bool = False):
+def shoot(game: Round, solo: bool = False):
     player = _current_player(game)
     if not player or game["phase"] != "playing":
         raise ValueError("No active turn")
@@ -52,7 +64,7 @@ def shoot(game: dict, solo: bool = False):
             game["phase"] = "finished"
 
 
-def miss_turn(game: dict):
+def miss_turn(game: Round):
     order = game["play_order"]
     if order:
         idx = game["current_idx"] % len(order)

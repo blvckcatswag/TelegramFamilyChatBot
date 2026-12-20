@@ -1,5 +1,6 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.models.games import BlackjackProfile
 from app.texts import blackjack as texts
 from .engine import STAKES, BlackjackGame, Result, _card_value, _score
 
@@ -8,7 +9,7 @@ def _hand_str(hand: list[str]) -> str:
     return "  ".join(hand)
 
 
-def _win_rate(profile: dict) -> str:
+def _win_rate(profile: BlackjackProfile) -> str:
     total = profile.get("total_games") or 0
     wins = profile.get("wins") or 0
     losses = profile.get("losses") or 0
@@ -18,7 +19,7 @@ def _win_rate(profile: dict) -> str:
     return f"W:{wins} / L:{losses} ({pct}%)"
 
 
-def _stake_kb(profile: dict) -> InlineKeyboardMarkup:
+def _stake_kb(profile: BlackjackProfile) -> InlineKeyboardMarkup:
     balance = profile["balance"]
     buttons = []
     row = []

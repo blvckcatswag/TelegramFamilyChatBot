@@ -3,6 +3,7 @@ from contextlib import asynccontextmanager
 from app.config.settings import HOME_ORDER_MAX, HOME_ORDER_MIN
 
 from app.db import database
+from app.models.games import HomeResult
 
 
 async def get_home_order(chat_id: int) -> int:
@@ -39,7 +40,7 @@ async def update_home_order(chat_id: int, delta: int) -> int:
 
 
 async def complete_action(chat_id: int, user_id: int, action: str, today: str,
-                          points: int) -> tuple[int, set[str], int]:
+                          points: int) -> HomeResult:
     """Return order, completed actions and actual gain in one transaction."""
     async with _locked_order(chat_id) as (conn, current):
         rows = await conn.fetch(
@@ -48,13 +49,13 @@ async def complete_action(chat_id: int, user_id: int, action: str, today: str,
         )
         done = {row["action"] for row in rows}
         if current >= HOME_ORDER_MAX or action in done:
-            return current, done, 0
+            return HomeResult(current, done, 0)
         await conn.execute(
             "INSERT INTO HomeActions (chat_id, user_id, action, date) VALUES ($1,$2,$3,$4)",
             chat_id, user_id, action, today,
         )
         new = await _set_order(conn, chat_id, current + points)
-        return new, done | {action}, new - current
+        return HomeResult(new, done | {action}, new - current)
 
 
 async def get_home_actions_today(chat_id: int, user_id: int, date: str) -> set[str]:

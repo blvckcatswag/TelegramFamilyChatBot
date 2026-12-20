@@ -7,6 +7,7 @@ from weakref import WeakValueDictionary
 
 from aiogram import Bot
 
+from app.models.roulette import Lobby, Player, Round
 from app.config import settings as cfg
 from app.db.repositories import roulette as repo, settings
 from ..common import apply_mute, cooldown
@@ -29,11 +30,11 @@ def _check_cooldown_sync(last: str | None) -> int | None:
     return cooldown(last, cfg.ROULETTE_COOLDOWN_MINUTES)
 
 
-async def _apply_mute(bot: Bot, chat_id: int, loser: dict) -> str:
+async def _apply_mute(bot: Bot, chat_id: int, loser: Player) -> str:
     return await apply_mute(bot, chat_id, loser["id"], cfg.ROULETTE_MUTE_MINUTES, "roulette", loser["name"])
 
 
-def timer_token(game: dict) -> str:
+def timer_token(game: Round) -> str:
     return f"{game['msg_id']}:{engine.turn_id(game)}"
 
 
@@ -41,12 +42,12 @@ class RouletteService:
     def __init__(self, bot: Bot, timers: RouletteTimers):
         self.bot = bot
         self.timers = timers
-        self._locks = WeakValueDictionary()
+        self._locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
 
     def _lock(self, chat: int) -> asyncio.Lock:
         return self._locks.setdefault(chat, asyncio.Lock())
 
-    async def _display(self, game: dict, text: str, keyboard):
+    async def _display(self, game: Lobby, text: str, keyboard):
         chat, old = game["chat_id"], game["msg_id"]
         new = await _edit_or_send(self.bot, chat, old, text, keyboard)
         if new != old:
@@ -61,7 +62,7 @@ class RouletteService:
             row = await repo.get_active_roulette(chat)
             if message_id is not None and (not row or row["msg_id"] != message_id):
                 return "🔫 Эта игра уже закончилась."
-            player = {"id": user, "name": name}
+            player: Player = {"id": user, "name": name}
             if not row:
                 if not create:
                     return None
@@ -70,9 +71,9 @@ class RouletteService:
                     return f"🔫 Кулдаун! Подожди {remaining} мин."
                 sent = await self.bot.send_message(chat, "🔫 Запускаю...")
                 await repo.create_active_roulette(chat, sent.message_id, json.dumps([player]))
-                game = dict(chat_id=chat, msg_id=sent.message_id, players=[player])
+                lobby = Lobby(chat_id=chat, msg_id=sent.message_id, players=[player])
                 self.timers.schedule_roulette_collect(chat, COLLECT_TIMEOUT)
-                await self._display(game, _collecting_text(game), _join_kb())
+                await self._display(lobby, _collecting_text(lobby), _join_kb())
                 return None
 
             game = engine._parse_game(row)
@@ -91,7 +92,7 @@ class RouletteService:
                 await self._display(game, _collecting_text(game), _join_kb())
             return "✅ Ты в игре!"
 
-    async def _commit(self, game: dict):
+    async def _commit(self, game: Round):
         chat = game["chat_id"]
         if game["phase"] == "finished":
             await self.finish(game)
@@ -104,11 +105,11 @@ class RouletteService:
         )
         await self.show_turn(game, TURN_TIMEOUT)
 
-    async def show_turn(self, game: dict, seconds: int):
+    async def show_turn(self, game: Round, seconds: int):
         await self._display(game, _playing_text(game), _shoot_kb(engine.turn_id(game)))
         self.timers.schedule_roulette_turn(game["chat_id"], seconds, timer_token(game))
 
-    async def finish(self, game: dict):
+    async def finish(self, game: Round):
         chat = game["chat_id"]
         loser_id = game.get("loser_id") or 0
         participants = json.dumps([p["id"] for p in game["players"]])

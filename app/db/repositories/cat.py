@@ -1,17 +1,26 @@
 from app.db import database
+from app.db.repositories._rows import records
+from app.models.games import Cat
+from app.models.rankings import CatRank
 
 
-async def get_cat(chat_id: int, user_id: int) -> dict:
+async def get_cat(chat_id: int, user_id: int) -> Cat:
     db = await database.get_db()
-    row = await db.fetchrow("SELECT * FROM GameCat WHERE chat_id=$1 AND user_id=$2", chat_id, user_id)
-    if row:
-        return dict(row)
-    await db.execute(
-        "INSERT INTO GameCat (chat_id, user_id) VALUES ($1, $2) ON CONFLICT (chat_id, user_id) DO NOTHING",
-        chat_id, user_id,
-    )
-    row = await db.fetchrow("SELECT * FROM GameCat WHERE chat_id=$1 AND user_id=$2", chat_id, user_id)
-    return dict(row)
+    query = """
+    SELECT id, chat_id, user_id, mood_score, last_play_date, total_plays,
+           affinity, last_feed_date, last_pet_date, last_played_date, actions_today
+    FROM GameCat WHERE chat_id=$1 AND user_id=$2
+    """
+    row = await db.fetchrow(query, chat_id, user_id)
+    if row is None:
+        await db.execute(
+            "INSERT INTO GameCat (chat_id, user_id) VALUES ($1, $2) ON CONFLICT (chat_id, user_id) DO NOTHING",
+            chat_id, user_id,
+        )
+        row = await db.fetchrow(query, chat_id, user_id)
+    if row is None:
+        raise RuntimeError("Missing cat after creation")
+    return Cat(**row)
 
 
 async def update_cat(chat_id: int, user_id: int, mood_score: int, today: str,
@@ -67,11 +76,11 @@ async def decay_cat_affinity() -> int:
     return result or 0
 
 
-async def get_cat_top(chat_id: int, limit: int = 10) -> list[dict]:
+async def get_cat_top(chat_id: int, limit: int = 10) -> list[CatRank]:
     db = await database.get_db()
-    return await db.fetch(
+    return records(CatRank, await db.fetch(
         'SELECT gc.*, u.first_name, u.username FROM GameCat gc '
         'JOIN "User" u ON gc.user_id=u.user_id AND gc.chat_id=u.chat_id '
         'WHERE gc.chat_id=$1 ORDER BY gc.mood_score DESC LIMIT $2',
         chat_id, limit,
-    )
+    ))

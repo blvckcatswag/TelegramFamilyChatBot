@@ -136,17 +136,17 @@ async def test_reminder_limit(setup_chat):
 async def test_cactus_daily_limit(setup_chat):
     today = date.today().isoformat()
     cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
-    assert cactus["height_cm"] == 0
-    assert cactus["last_play_date"] is None
+    assert cactus.height_cm == 0
+    assert cactus.last_play_date is None
 
     # First play
     await repo.update_cactus(CHAT_ID, USER_ID_1, 1, today)
     cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
-    assert cactus["height_cm"] == 1
-    assert cactus["last_play_date"] == today
+    assert cactus.height_cm == 1
+    assert cactus.last_play_date == today
 
     # Check limit by date comparison
-    assert cactus["last_play_date"] == today  # Would be blocked in handler
+    assert cactus.last_play_date == today  # Would be blocked in handler
 
 
 # ──────────────────── 3. Cat: 1/day limit ────────────────────
@@ -155,12 +155,12 @@ async def test_cactus_daily_limit(setup_chat):
 async def test_cat_daily_limit(setup_chat):
     today = date.today().isoformat()
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert cat["mood_score"] == 0
+    assert cat.mood_score == 0
 
     await repo.update_cat(CHAT_ID, USER_ID_1, 2, today)
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert cat["mood_score"] == 2
-    assert cat["last_play_date"] == today
+    assert cat.mood_score == 2
+    assert cat.last_play_date == today
 
 
 # ──────────────────── 4. Probabilities (deterministic) ────────────────────
@@ -262,8 +262,8 @@ async def test_duel_creation(setup_chat):
     assert duel_id is not None
 
     stats = await repo.get_duel_stats(CHAT_ID, winner_id)
-    assert stats["wins"] == 1
-    assert stats["total"] == 1
+    assert stats.wins == 1
+    assert stats.total == 1
 
 
 # ──────────────────── 9. Roulette ────────────────────
@@ -756,11 +756,11 @@ async def test_cactus_waters_today_tracking(setup_chat):
     await repo.get_cactus(CHAT_ID, USER_ID_1)  # создаёт запись
     await repo.update_cactus(CHAT_ID, USER_ID_1, 1, today, 1)
     cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
-    assert cactus["waters_today"] == 1
+    assert cactus.waters_today == 1
 
     await repo.update_cactus(CHAT_ID, USER_ID_1, 2, today, 2)
     cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
-    assert cactus["waters_today"] == 2
+    assert cactus.waters_today == 2
 
 
 @pytest.mark.asyncio
@@ -770,7 +770,7 @@ async def test_cactus_reset_on_death(setup_chat):
     await repo.update_cactus(CHAT_ID, USER_ID_1, 50, today, 1)
     await repo.reset_cactus(CHAT_ID, USER_ID_1)
     cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
-    assert cactus["height_cm"] == 0
+    assert cactus.height_cm == 0
 
 
 def test_cactus_growth_stages():
@@ -810,7 +810,7 @@ async def test_cat_affinity_stored(setup_chat):
     await repo.update_cat(CHAT_ID, USER_ID_1, 5, today, affinity=75,
                           action_field="last_feed_date", actions_today=1)
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert cat["affinity"] == 75
+    assert cat.affinity == 75
 
 
 @pytest.mark.asyncio
@@ -821,12 +821,12 @@ async def test_cat_affinity_clamped(setup_chat):
     await repo.update_cat(CHAT_ID, USER_ID_1, 5, today, affinity=150,
                           action_field="last_feed_date", actions_today=1)
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert cat["affinity"] == 100
+    assert cat.affinity == 100
 
     await repo.update_cat(CHAT_ID, USER_ID_1, 5, today, affinity=-10,
                           action_field="last_feed_date", actions_today=2)
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert cat["affinity"] == 0
+    assert cat.affinity == 0
 
 
 def test_cat_affinity_bonus_chance():
@@ -857,7 +857,7 @@ async def test_cat_decay_affinity(setup_chat):
     count = await repo.decay_cat_affinity()
     assert count >= 1
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert cat["affinity"] == 49
+    assert cat.affinity == 49
 
 
 # ──────────────────── Home: action tracking ────────────────────
@@ -980,10 +980,10 @@ async def test_duel_stats_both_players(setup_chat):
 
     stats1 = await repo.get_duel_stats(CHAT_ID, USER_ID_1)
     stats2 = await repo.get_duel_stats(CHAT_ID, USER_ID_2)
-    assert stats1["wins"] == 1
-    assert stats1["total"] == 2
-    assert stats2["wins"] == 1
-    assert stats2["total"] == 2
+    assert stats1.wins == 1
+    assert stats1.total == 2
+    assert stats2.wins == 1
+    assert stats2.total == 2
 
 
 # ──────────────────── MuteLog ────────────────────
@@ -1288,7 +1288,7 @@ async def test_home_concurrent_repeat_awards_once(setup_chat):
         return await complete_action(CHAT_ID, USER_ID_1, "clean", "2026-01-01", 10)
 
     results = await asyncio.gather(clean(), clean())
-    assert sorted(result[2] for result in results) == [0, 10]
+    assert sorted(result.gain for result in results) == [0, 10]
     assert await repo.get_home_order(CHAT_ID) == 60
 
 
@@ -1319,7 +1319,7 @@ async def test_cat_zero_affinity_and_repeat(setup_chat):
         await play_cat(CHAT_ID, USER_ID_1, "feed")
         assert await play_cat(CHAT_ID, USER_ID_1, "feed") == CAT_FEED_COOLDOWN
     cat = await repo.get_cat(CHAT_ID, USER_ID_1)
-    assert (cat["affinity"], cat["mood_score"], cat["actions_today"]) == (2, 12, 1)
+    assert (cat.affinity, cat.mood_score, cat.actions_today) == (2, 12, 1)
 
 
 @pytest.mark.asyncio
@@ -1331,6 +1331,61 @@ async def test_cactus_new_day_resets_overwatering(setup_chat):
     with patch("app.services.games.cactus_service.random.random", side_effect=[0.01, 0.99, 0.01]):
         await water(CHAT_ID, USER_ID_1)
         cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
-        assert (cactus["height_cm"], cactus["waters_today"]) == (11, 1)
+        assert (cactus.height_cm, cactus.waters_today) == (11, 1)
         await water(CHAT_ID, USER_ID_1)
-    assert (await repo.get_cactus(CHAT_ID, USER_ID_1))["height_cm"] == 0
+    assert (await repo.get_cactus(CHAT_ID, USER_ID_1)).height_cm == 0
+
+
+
+@pytest.mark.asyncio
+async def test_game_snapshots_are_immutable(setup_chat):
+    from dataclasses import FrozenInstanceError
+
+    cat = await repo.get_cat(CHAT_ID, USER_ID_1)
+    cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
+    with pytest.raises(FrozenInstanceError):
+        cat.affinity = 100
+    with pytest.raises(FrozenInstanceError):
+        cactus.height_cm = 80
+
+
+@pytest.mark.asyncio
+async def test_settings_flags_are_booleans(setup_chat):
+    settings = await repo.get_settings(CHAT_ID)
+    assert settings["games_enabled"] is True
+    await repo.update_setting(CHAT_ID, "games_enabled", False)
+    assert (await repo.get_settings(CHAT_ID))["games_enabled"] is False
+
+
+@pytest.mark.asyncio
+async def test_media_quote_preview_and_html(setup_chat):
+    from app.services.quotes.views import render_quote
+
+    await repo.save_quote(CHAT_ID, USER_ID_1, USER_ID_2, None, media_type="photo")
+    quote = await repo.get_random_quote(CHAT_ID)
+    assert "[Фото]" in render_quote(quote, preview=True)
+    quote.update({"text": "a < b", "first_name": "A & B"})
+    assert render_quote(quote, preview=True) == "💬 <i>«a &lt; b»</i> — A &amp; B"
+
+
+def test_incomplete_projection_reports_missing_column():
+    from app.db.repositories._rows import record
+    from app.models.content import CategoryCount
+
+    with pytest.raises(KeyError, match="cnt"):
+        record(CategoryCount, {"category": "⭐"})
+
+
+
+@pytest.mark.asyncio
+async def test_joined_rankings_match_repository_models(setup_chat):
+    from app.db.repositories import blackjack, duels
+
+    await repo.get_cat(CHAT_ID, USER_ID_1)
+    await repo.get_cactus(CHAT_ID, USER_ID_1)
+    await duels.create_duel(CHAT_ID, USER_ID_1, USER_ID_2, USER_ID_1, 5)
+    await blackjack.get_blackjack_profile(CHAT_ID, USER_ID_1)
+    assert (await repo.get_cat_top(CHAT_ID))[0]["first_name"] == "Alice"
+    assert (await repo.get_cactus_top(CHAT_ID))[0]["username"] == "user1"
+    assert (await duels.get_duel_top(CHAT_ID))[0]["wins"] == 1
+    assert (await blackjack.get_blackjack_lenders(CHAT_ID, USER_ID_2))[0]["user_id"] == USER_ID_1

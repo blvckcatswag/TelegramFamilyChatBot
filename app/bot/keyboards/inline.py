@@ -1,6 +1,10 @@
 from aiogram.types import InlineKeyboardMarkup, InlineKeyboardButton
 
 
+from app.models.content import Birthday, Reminder
+from app.models.identity import Settings
+
+
 def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎮 Игры", callback_data="menu:games"),
@@ -61,7 +65,7 @@ def stats_menu_kb() -> InlineKeyboardMarkup:
     ])
 
 
-def settings_kb(settings: dict) -> InlineKeyboardMarkup:
+def settings_kb(settings: Settings) -> InlineKeyboardMarkup:
     def toggle(key: str, label: str) -> InlineKeyboardButton:
         state = "✅" if settings.get(key) else "❌"
         return InlineKeyboardButton(text=f"{state} {label}", callback_data=f"setting:{key}")
@@ -83,7 +87,7 @@ def birthdays_menu_kb(is_owner: bool = False) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
-def birthday_delete_kb(birthdays: list[dict]) -> InlineKeyboardMarkup:
+def birthday_delete_kb(birthdays: list[Birthday]) -> InlineKeyboardMarkup:
     buttons = []
     for b in birthdays:
         from app.utils.helpers import format_birthday_date
@@ -110,7 +114,7 @@ def duel_accept_kb(challenger_id: int, mute_minutes: int) -> InlineKeyboardMarku
     ])
 
 
-def reminder_delete_kb(reminders: list[dict]) -> InlineKeyboardMarkup:
+def reminder_delete_kb(reminders: list[Reminder]) -> InlineKeyboardMarkup:
     buttons = []
     for r in reminders:
         text_preview = r["text"][:30] + ("..." if len(r["text"]) > 30 else "")
