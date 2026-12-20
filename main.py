@@ -39,7 +39,6 @@ from app.db.repositories import reminders as reminder_store
 from app.scheduler.timers import Timers
 from app.services.electricity import router as electricity_router
 from app.services.weather.handler import router as weather_router
-from app.services.quotes.handler import router as quotes_router
 from app.services.translator.handler import router as translator_router
 from app.services.birthdays.handler import router as birthdays_router
 from app.services.reactions.handler import router as reactions_router
@@ -102,8 +101,6 @@ BOT_COMMANDS = [
     BotCommand(command="reminders", description="Мои напоминания"),
     BotCommand(command="bot_svet", description="⚡ График отключений"),
     BotCommand(command="weather", description="Погода сейчас"),
-    BotCommand(command="quote", description="Сохранить цитату (reply)"),
-    BotCommand(command="quote_random", description="Случайная цитата"),
     BotCommand(command="mystats", description="Личная статистика"),
     BotCommand(command="top", description="Таблица лидеров"),
     BotCommand(command="birthdays", description="Дни рождения"),
@@ -170,7 +167,6 @@ async def run_bot(bot: Bot):
     dp.include_router(home_router)
     dp.include_router(reminders_router)
     dp.include_router(weather_router)
-    dp.include_router(quotes_router)
     dp.include_router(birthdays_router)
     dp.include_router(reactions_router)
     dp.include_router(awards_router)

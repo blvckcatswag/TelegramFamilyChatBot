@@ -7,7 +7,6 @@ BACK_TO_MENU = "◀️ Назад"
 GAMES = "🎮 Игры"
 REMINDERS_MENU = "📅 Напоминания"
 WEATHER_MENU = "🌤️ Погода"
-QUOTES_MENU = "💬 Цитаты"
 STATS_MENU = "📊 Статистика"
 HELP_MENU = "ℹ️ Справка"
 FEEDBACK = "📣 Фидбек"
@@ -29,7 +28,6 @@ MY_REMINDERS = "📋 Мои напоминания"
 WEATHER_NOW = "🌡️ Текущая погода"
 ADD_CITY = "➕ Добавить город"
 DEL_CITY = "➖ Удалить город"
-QUOTE_TOP_AUTHORS = "📊 Топ авторов"
 MY_PROFILE = "👤 Мой профиль"
 LEADERBOARD = "🏆 Таблица лидеров"
 MY_AWARDS = "🎖️ Мои награды"
@@ -37,13 +35,5 @@ FULL_HELP = "📖 Полная справка"
 GAMES_HELP = "🎮 О играх"
 COMMANDS_HELP = "📋 О командах"
 ELECTRICITY = "⚡ Свет"
-
-QUOTE_CATEGORIES = {
-    "👑 Золотой фонд": "⭐",
-    "🌚 Тёмная лошадка": "🌚",
-    "🤔 Со смыслом": "🤔",
-    "🗿 А чо а всмысле": "🗿",
-    "🤡 Юрий Гальцев": "🤡",
-}
 
 HOME_BY_LABEL = {f"{emoji} {label}": key for key, (emoji, label) in HOME_ACTIONS.items()}

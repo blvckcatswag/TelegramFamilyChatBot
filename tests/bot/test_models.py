@@ -19,10 +19,10 @@ async def test_game_snapshots_are_immutable(setup_chat):
 
 def test_incomplete_projection_reports_missing_column():
     from app.db.repositories._rows import record
-    from app.models.content import CategoryCount
+    from app.models.content import Birthday
 
-    with pytest.raises(KeyError, match="cnt"):
-        record(CategoryCount, {"category": "⭐"})
+    with pytest.raises(KeyError, match="notified_year"):
+        record(Birthday, {"id": 1, "chat_id": 2, "name": "Alice", "date": "01.01"})
 
 
 @pytest.mark.asyncio

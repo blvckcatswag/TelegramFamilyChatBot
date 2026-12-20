@@ -30,10 +30,6 @@ async def monthly_awards_job():
     await broadcasts.monthly_awards_job(current_job.get().bot)
 
 
-async def quote_of_the_day():
-    await broadcasts.quote_of_the_day(current_job.get().bot)
-
-
 async def weekly_stats_job():
     await broadcasts.weekly_stats_job(current_job.get().bot)
 

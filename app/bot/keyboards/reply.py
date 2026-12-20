@@ -17,7 +17,7 @@ def kb_start() -> ReplyKeyboardMarkup:
         "Выбери действие или напиши команду...",
         (labels.MENU,),
         (labels.GAMES, labels.REMINDERS_MENU),
-        (labels.WEATHER_MENU, labels.ELECTRICITY, labels.QUOTES_MENU),
+        (labels.WEATHER_MENU, labels.ELECTRICITY),
         (labels.HELP_MENU,),
     )
 
@@ -26,7 +26,7 @@ def kb_menu() -> ReplyKeyboardMarkup:
     return _keyboard(
         "Выбери раздел...",
         (labels.GAMES, labels.REMINDERS_MENU),
-        (labels.WEATHER_MENU, labels.ELECTRICITY, labels.QUOTES_MENU),
+        (labels.WEATHER_MENU, labels.ELECTRICITY),
         (labels.STATS_MENU, labels.SETTINGS),
         (labels.HELP_MENU, labels.FEEDBACK),
         (labels.DONATE,),
@@ -77,15 +77,6 @@ def kb_weather() -> ReplyKeyboardMarkup:
         "Управление погодой...",
         (labels.WEATHER_NOW,),
         (labels.ADD_CITY, labels.DEL_CITY),
-        (labels.BACK_TO_MENU,),
-    )
-
-
-def kb_quotes() -> ReplyKeyboardMarkup:
-    return _keyboard(
-        "Выбери раздел цитат...",
-        *((label,) for label in labels.QUOTE_CATEGORIES),
-        (labels.QUOTE_TOP_AUTHORS,),
         (labels.BACK_TO_MENU,),
     )
 

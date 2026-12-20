@@ -5,7 +5,6 @@ from time import monotonic
 from app.db.repositories import chats as chats_repo
 from app.db.repositories import messages as messages_repo
 from app.db.repositories import users as users_repo
-from app.config import settings as cfg
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery
 
@@ -51,29 +50,10 @@ class RegisterMiddleware(BaseMiddleware):
                 is_premium=bool(user.is_premium),
             )
 
-            # Reaction counts need only the author. Text caching is opt-in.
+            # Reaction counts need only the author.
             if isinstance(event, Message) and event.message_id:
-                msg_text = None
-                if (cfg.CACHE_GROUP_QUOTE_TEXT and event.chat.type in ("group", "supergroup")
-                        and not (event.text or event.caption or "").startswith("/")):
-                    msg_text = event.text or event.caption or None
-                media_type = None
-                if event.photo:
-                    media_type = "photo"
-                elif event.voice:
-                    media_type = "voice"
-                elif event.video_note:
-                    media_type = "video_note"
-                elif event.video:
-                    media_type = "video"
-                elif event.sticker:
-                    media_type = "sticker"
-                elif event.audio:
-                    media_type = "audio"
-                elif event.document:
-                    media_type = "document"
                 await messages_repo.save_message_author(
-                    chat_id, event.message_id, user.id, msg_text, media_type,
+                    chat_id, event.message_id, user.id,
                 )
 
         return await handler(event, data)

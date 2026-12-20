@@ -75,14 +75,6 @@ from .roulette import (
     delete_active_roulette as delete_active_roulette,
     get_last_roulette_time as get_last_roulette_time,
 )
-from .quotes import (
-    save_quote as save_quote,
-    get_random_quote as get_random_quote,
-    get_last_quotes as get_last_quotes,
-    get_message_data as get_message_data,
-    get_quote_count_by_category as get_quote_count_by_category,
-    get_quote_counts as get_quote_counts,
-)
 from .translator import (
     log_translator as log_translator,
     get_translator_top as get_translator_top,

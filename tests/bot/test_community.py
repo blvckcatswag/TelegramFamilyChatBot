@@ -6,6 +6,27 @@ from .sample_data import CHAT_ID, USER_ID_1, USER_ID_2
 
 
 @pytest.mark.asyncio
+async def test_clown_reaction_still_counts_for_author(setup_chat):
+    from aiogram.types import MessageReactionUpdated
+    from app.db.database import get_db
+    from app.services.reactions.handler import on_reaction
+
+    await repo.save_message_author(CHAT_ID, 42, USER_ID_1)
+    event = MessageReactionUpdated.model_validate({
+        "chat": {"id": CHAT_ID, "type": "supergroup"},
+        "user": {"id": USER_ID_2, "first_name": "Bob", "is_bot": False},
+        "message_id": 42, "date": 123456, "old_reaction": [],
+        "new_reaction": [{"type": "emoji", "emoji": "🤡"}],
+    })
+    await on_reaction(event)
+    db = await get_db()
+    assert await db.fetchval(
+        "SELECT to_user_id FROM MessageReaction WHERE chat_id=$1 AND message_id=42 AND emoji='🤡'",
+        CHAT_ID,
+    ) == USER_ID_1
+
+
+@pytest.mark.asyncio
 async def test_birthday_add_and_list(setup_chat):
     await repo.add_birthday(CHAT_ID, "Мама", "03-25")
     await repo.add_birthday(CHAT_ID, "Папа", "07-10")

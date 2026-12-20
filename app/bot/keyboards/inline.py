@@ -9,8 +9,7 @@ def main_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="🎮 Игры", callback_data="menu:games"),
          InlineKeyboardButton(text="📅 Напоминания", callback_data="menu:reminders")],
-        [InlineKeyboardButton(text="⛅ Погода", callback_data="menu:weather"),
-         InlineKeyboardButton(text="💬 Цитаты", callback_data="menu:quotes")],
+        [InlineKeyboardButton(text="⛅ Погода", callback_data="menu:weather")],
         [InlineKeyboardButton(text="🎂 Дни рождения", callback_data="menu:birthdays"),
          InlineKeyboardButton(text="📊 Статистика", callback_data="menu:stats")],
         [InlineKeyboardButton(text="ℹ️ Справка", callback_data="menu:help"),
@@ -47,15 +46,6 @@ def weather_menu_kb() -> InlineKeyboardMarkup:
     ])
 
 
-def quotes_menu_kb() -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="🎲 Случайная", callback_data="quote:random")],
-        [InlineKeyboardButton(text="📖 Последние 5", callback_data="quote:last")],
-        [InlineKeyboardButton(text="📊 Счётчик цитат", callback_data="quote:counts")],
-        [InlineKeyboardButton(text="◀️ Назад", callback_data="menu:main")],
-    ])
-
-
 def stats_menu_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="👤 Мой профиль", callback_data="stats:my")],
@@ -72,7 +62,7 @@ def settings_kb(settings: Settings) -> InlineKeyboardMarkup:
 
     return InlineKeyboardMarkup(inline_keyboard=[
         [toggle("weather_enabled", "Погода"), toggle("games_enabled", "Игры")],
-        [toggle("translator_enabled", "Переводчик"), toggle("quotes_enabled", "Цитаты")],
+        [toggle("translator_enabled", "Переводчик")],
         [toggle("birthdays_enabled", "Дни рождения")],
         [InlineKeyboardButton(text="◀️ Назад", callback_data="menu:main")],
     ])

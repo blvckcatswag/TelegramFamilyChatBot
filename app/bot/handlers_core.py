@@ -20,7 +20,7 @@ from app.db.repositories import settings as settings_repo
 from app.db.repositories import weather as weather_repo
 from app.bot.keyboards.inline import (
     main_menu_kb, games_menu_kb, reminders_menu_kb, weather_menu_kb,
-    quotes_menu_kb, stats_menu_kb, settings_kb, back_to_menu_kb,
+    stats_menu_kb, settings_kb, back_to_menu_kb,
 )
 
 from app.utils.helpers import accessible_message, mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
@@ -54,9 +54,6 @@ HELP_TEXT = (
     "/city_add город — Добавить город\n"
     "/city_del город — Удалить город\n"
     "/weather_time HH:MM — Время рассылки (OWNER)\n"
-    "/quote — Сохранить цитату (reply)\n"
-    "/quote_random — Случайная цитата\n"
-    "/quote_last N — Последние N цитат\n"
     "/birthday_add имя дд.мм — Добавить ДР (OWNER)\n"
     "/birthdays — Список дней рождения\n"
     "/ясно_топ — Топ «ясно»\n"
@@ -124,7 +121,6 @@ async def cmd_status(message: Message):
         ("weather_enabled", "⛅ Погода"),
         ("games_enabled", "🎮 Игры"),
         ("translator_enabled", "🔎 Переводчик"),
-        ("quotes_enabled", "💬 Цитаты"),
         ("birthdays_enabled", "🎂 Дни рождения"),
     ]:
         state = "✅" if settings.get(key) else "❌"
@@ -242,18 +238,6 @@ async def cb_menu_weather(callback: CallbackQuery):
     await safe_edit_text(callback.message, 
         "⛅ <b>Погода</b>",
         reply_markup=weather_menu_kb(), parse_mode="HTML",
-    )
-    await callback.answer()
-
-
-@router.callback_query(F.data == "menu:quotes")
-async def cb_menu_quotes(callback: CallbackQuery):
-    if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
-        return
-    await safe_edit_text(callback.message, 
-        "💬 <b>Цитаты</b>",
-        reply_markup=quotes_menu_kb(), parse_mode="HTML",
     )
     await callback.answer()
 

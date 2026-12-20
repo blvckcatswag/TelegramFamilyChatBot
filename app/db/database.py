@@ -227,11 +227,6 @@ async def init_db(url: str | None = None) -> None:
 async def _run_migrations(db: Database):
     """Add columns to existing tables (safe to run multiple times)."""
     migrations = [
-        "ALTER TABLE MessageAuthor ADD COLUMN IF NOT EXISTS text TEXT",
-        "ALTER TABLE MessageAuthor ADD COLUMN IF NOT EXISTS media_type VARCHAR(20)",
-        "ALTER TABLE Quote ADD COLUMN IF NOT EXISTS category VARCHAR(10) NOT NULL DEFAULT '⭐'",
-        "ALTER TABLE Quote ADD COLUMN IF NOT EXISTS media_type VARCHAR(20)",
-        "ALTER TABLE Quote ALTER COLUMN text DROP NOT NULL",
         "ALTER TABLE GameCactus ADD COLUMN IF NOT EXISTS waters_today INTEGER DEFAULT 0",
         "ALTER TABLE GameCat ADD COLUMN IF NOT EXISTS affinity INTEGER DEFAULT 25",
         "ALTER TABLE GameCat ADD COLUMN IF NOT EXISTS last_feed_date TEXT",
@@ -248,12 +243,6 @@ async def _run_migrations(db: Database):
             await db.execute(sql)
         except Exception:
             pass
-    try:
-        await db.execute(
-            "CREATE UNIQUE INDEX IF NOT EXISTS uq_quote_msg_cat ON Quote (chat_id, message_id, category)"
-        )
-    except Exception:
-        pass
     # HomeActions table (added in v3)
     try:
         await db.execute_script("""
@@ -342,7 +331,6 @@ async def _init_postgres(db: Database):
         translator_enabled BOOLEAN DEFAULT TRUE,
         games_enabled BOOLEAN DEFAULT TRUE,
         birthdays_enabled BOOLEAN DEFAULT TRUE,
-        quotes_enabled BOOLEAN DEFAULT TRUE,
         FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
     );
 
@@ -471,19 +459,6 @@ async def _init_postgres(db: Database):
         FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
     );
 
-    CREATE TABLE IF NOT EXISTS Quote (
-        id SERIAL PRIMARY KEY,
-        chat_id BIGINT NOT NULL,
-        author_id BIGINT NOT NULL,
-        saved_by_id BIGINT NOT NULL,
-        text TEXT,
-        message_id BIGINT,
-        category VARCHAR(10) NOT NULL DEFAULT '⭐',
-        media_type VARCHAR(20),
-        created_at TIMESTAMPTZ DEFAULT NOW(),
-        FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
-    );
-
     CREATE TABLE IF NOT EXISTS TranslatorLog (
         id SERIAL PRIMARY KEY,
         chat_id BIGINT NOT NULL,
@@ -530,8 +505,6 @@ async def _init_postgres(db: Database):
         chat_id BIGINT NOT NULL,
         message_id BIGINT NOT NULL,
         user_id BIGINT NOT NULL,
-        text TEXT,
-        media_type VARCHAR(20),
         created_at TIMESTAMPTZ DEFAULT NOW(),
         PRIMARY KEY (chat_id, message_id)
     );
@@ -610,7 +583,6 @@ async def _init_sqlite(db: Database):
         translator_enabled INTEGER DEFAULT 1,
         games_enabled INTEGER DEFAULT 1,
         birthdays_enabled INTEGER DEFAULT 1,
-        quotes_enabled INTEGER DEFAULT 1,
         FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
     );
 
@@ -739,20 +711,6 @@ async def _init_sqlite(db: Database):
         FOREIGN KEY (chat_id) REFERENCES Chat(chat_id)
     );
 
-    CREATE TABLE IF NOT EXISTS Quote (
-        id INTEGER PRIMARY KEY AUTOINCREMENT,
-        chat_id INTEGER NOT NULL,
-        author_id INTEGER NOT NULL,
-        saved_by_id INTEGER NOT NULL,
-        text TEXT,
-        message_id INTEGER,
-        category TEXT NOT NULL DEFAULT '⭐',
-        media_type TEXT,
-        created_at TEXT DEFAULT (datetime('now')),
-        FOREIGN KEY (chat_id) REFERENCES Chat(chat_id),
-        UNIQUE(chat_id, message_id, category)
-    );
-
     CREATE TABLE IF NOT EXISTS TranslatorLog (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         chat_id INTEGER NOT NULL,
@@ -799,8 +757,6 @@ async def _init_sqlite(db: Database):
         chat_id INTEGER NOT NULL,
         message_id INTEGER NOT NULL,
         user_id INTEGER NOT NULL,
-        text TEXT,
-        media_type TEXT,
         created_at TEXT DEFAULT (datetime('now')),
         PRIMARY KEY (chat_id, message_id)
     );

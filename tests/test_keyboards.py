@@ -14,7 +14,7 @@ from app.texts.home import HOME_ACTIONS, HOME_TEXTS
 async def test_reply_buttons_have_one_matching_route():
     menus = (
         reply.kb_start, reply.kb_menu, reply.kb_games, reply.kb_cat, reply.kb_home,
-        reply.kb_reminders, reply.kb_weather, reply.kb_quotes, reply.kb_stats, reply.kb_help,
+        reply.kb_reminders, reply.kb_weather, reply.kb_stats, reply.kb_help,
     )
     handlers = reply_keyboards.router.message.handlers + electricity.router.message.handlers
     bot = AsyncMock()

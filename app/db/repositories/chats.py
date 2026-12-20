@@ -91,9 +91,15 @@ async def migrate_chat(old_chat_id: int, new_chat_id: int) -> None:
     child_tables = [
         '"User"', "WeatherCity", "Reminder", "Birthday",
         "GameCactus", "GameCat", "Duel", "Roulette", "RouletteActiveGame",
-        "Quote", "TranslatorLog", "MuteLog", "MessageAuthor",
+        "TranslatorLog", "MuteLog", "MessageAuthor",
         "MessageReaction", "MonthlyAward", "Feedback",
     ]
+    # Старые базы сохраняют архив цитат с внешним ключом на Chat.
+    if await db.fetchval(
+        "SELECT to_regclass('quote') IS NOT NULL" if db.is_postgres else
+        "SELECT 1 FROM sqlite_master WHERE type='table' AND lower(name)='quote'"
+    ):
+        child_tables.append("Quote")
     for table in child_tables:
         await db.execute(
             f"UPDATE {table} SET chat_id=$1 WHERE chat_id=$2", new_chat_id, old_chat_id
@@ -109,11 +115,11 @@ async def migrate_chat(old_chat_id: int, new_chat_id: int) -> None:
         await db.execute(
             """UPDATE Settings SET
                weather_enabled=$1, weather_time=$2, translator_enabled=$3,
-               games_enabled=$4, birthdays_enabled=$5, quotes_enabled=$6
-               WHERE chat_id=$7""",
+               games_enabled=$4, birthdays_enabled=$5
+               WHERE chat_id=$6""",
             old_settings["weather_enabled"], old_settings["weather_time"],
             old_settings["translator_enabled"], old_settings["games_enabled"],
-            old_settings["birthdays_enabled"], old_settings["quotes_enabled"],
+            old_settings["birthdays_enabled"],
             new_chat_id,
         )
         await db.execute("DELETE FROM Settings WHERE chat_id=$1", old_chat_id)

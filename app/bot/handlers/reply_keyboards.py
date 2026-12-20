@@ -40,7 +40,6 @@ from app.services.access import AccessPolicy
 from app.db.repositories import cactus as cactus_repo
 from app.db.repositories import cat as cat_repo
 from app.db.repositories import duels as duels_repo
-from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import reactions as reactions_repo
 from app.db.repositories import roulette as roulette_repo
 from app.db.repositories import settings as settings_repo
@@ -48,7 +47,6 @@ from app.db.repositories import weather as weather_repo
 from app.texts.help import HELP_FULL, HELP_GAMES
 from app.bot.keyboards import labels
 from app.bot.keyboards.inline import settings_kb, weather_cities_delete_kb
-from app.services.quotes.views import render_quote
 from app.services.reminders.service import ReminderService
 from app.services.games.roulette.service import RouletteService
 
@@ -65,7 +63,7 @@ from app.services.feedback.handler import cmd_feedback
 from app.services.donate.handler import cmd_donate
 from app.bot.keyboards.reply import (
     kb_start, kb_menu, kb_games, kb_cat, kb_home, kb_reminders,
-    kb_weather, kb_quotes, kb_stats, kb_help,
+    kb_weather, kb_stats, kb_help,
 )
 
 router = Router()
@@ -123,14 +121,6 @@ async def handle_weather_menu(message: Message):
     await message.answer(
         "🌤️ <b>Погода</b>\n\nУправление погодой:",
         reply_markup=kb_weather(), parse_mode="HTML",
-    )
-
-
-@router.message(F.text == labels.QUOTES_MENU)
-async def handle_quotes_menu(message: Message):
-    await message.answer(
-        "💬 <b>Цитатник</b>\n\nВыбери раздел:",
-        reply_markup=kb_quotes(), parse_mode="HTML",
     )
 
 
@@ -323,36 +313,6 @@ async def handle_del_city(message: Message):
         "🏙️ Выбери город для удаления:",
         reply_markup=weather_cities_delete_kb(cities),
     )
-
-
-# ── Quotes ──────────────────────────────────────────────────────────
-
-@router.message(F.text.in_(set(labels.QUOTE_CATEGORIES.keys())))
-async def handle_quote_category(message: Message):
-    if message.text is None:
-        return
-    category = labels.QUOTE_CATEGORIES[message.text]
-    quote = await quotes_repo.get_random_quote(message.chat.id, category=category)
-    if not quote:
-        await message.answer(f"💬 Нет цитат в разделе «{message.text}».", reply_markup=kb_quotes())
-        return
-    await message.answer(
-        render_quote(quote),
-        reply_markup=kb_quotes(), parse_mode="HTML",
-    )
-
-
-@router.message(F.text == labels.QUOTE_TOP_AUTHORS)
-async def handle_quote_top_authors(message: Message):
-    counts = await quotes_repo.get_quote_counts(message.chat.id)
-    if not counts:
-        await message.answer("💬 Нет сохранённых цитат.", reply_markup=kb_quotes())
-        return
-    lines = ["📊 <b>Топ авторов цитат</b>\n"]
-    for i, c in enumerate(counts, 1):
-        name = c.get("first_name") or c.get("username") or "?"
-        lines.append(f"{i}. {name} — {c['cnt']} цитат")
-    await message.answer("\n".join(lines), reply_markup=kb_quotes(), parse_mode="HTML")
 
 
 # ── Stats ───────────────────────────────────────────────────────────
