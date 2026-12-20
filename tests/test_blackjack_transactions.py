@@ -1,6 +1,7 @@
 import asyncio
 import sqlite3
 
+import asyncpg
 import pytest
 import pytest_asyncio
 
@@ -8,17 +9,8 @@ from app.db import database
 from app.db.repositories import chats, users
 from app.db.repositories import blackjack as accounts
 
-pytestmark = pytest.mark.asyncio
+pytestmark = [pytest.mark.asyncio, pytest.mark.usefixtures("integration_db")]
 CHAT_ID, USER_ID_1, USER_ID_2 = -10, 11, 12
-
-
-@pytest_asyncio.fixture(autouse=True)
-async def isolated_db(tmp_path):
-    await database.init_db(f"sqlite:///{tmp_path / 'blackjack.db'}")
-    try:
-        yield
-    finally:
-        await database.close_db()
 
 
 async def test_parallel_weekly_claims_credit_once():
@@ -41,14 +33,34 @@ async def test_two_loans_cannot_spend_same_credits():
 async def test_failed_credit_rolls_back_debit():
     await accounts.get_blackjack_profile(-1, 1)
     db = await database.get_db()
-    await db.execute("""CREATE TRIGGER fail_credit BEFORE INSERT ON BlackjackProfile
-                        WHEN NEW.user_id = 2 BEGIN SELECT RAISE(ABORT, 'credit failed'); END""")
-    with pytest.raises(sqlite3.IntegrityError, match="credit failed"):
+    if db.is_postgres:
+        await db.execute("ALTER TABLE BlackjackProfile ADD CONSTRAINT reject_credit CHECK (user_id <> 2)")
+        error = asyncpg.CheckViolationError
+    else:
+        await db.execute("""CREATE TRIGGER fail_credit BEFORE INSERT ON BlackjackProfile
+                            WHEN NEW.user_id = 2 BEGIN SELECT RAISE(ABORT, 'credit failed'); END""")
+        error = sqlite3.IntegrityError
+    with pytest.raises(error):
         await accounts.transfer_blackjack_credits(-1, 1, 2, 1000)
     assert (await accounts.get_blackjack_profile(-1, 1))["balance"] == 5000
+    assert await db.fetchval("SELECT COUNT(*) FROM BlackjackProfile WHERE user_id=2") == 0
+
+
+async def test_opposite_transfers_preserve_balances():
+    for user in (1, 2):
+        await accounts.get_blackjack_profile(-1, user)
+    async with asyncio.timeout(10):
+        results = await asyncio.gather(
+            accounts.transfer_blackjack_credits(-1, 1, 2, 2500),
+            accounts.transfer_blackjack_credits(-1, 2, 1, 2000),
+        )
+    assert results == [True, True]
+    assert (await accounts.get_blackjack_profile(-1, 1))["balance"] == 4500
+    assert (await accounts.get_blackjack_profile(-1, 2))["balance"] == 5500
+
 
 @pytest_asyncio.fixture
-async def setup_chat():
+async def setup_chat(integration_db):
     await chats.get_or_create_chat(CHAT_ID, "Test", USER_ID_1)
     await users.get_or_create_user(USER_ID_1, CHAT_ID, "user1", "Alice")
     await users.get_or_create_user(USER_ID_2, CHAT_ID, "user2", "Bob")
