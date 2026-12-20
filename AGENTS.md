@@ -2,6 +2,10 @@
 
 Read PLAN.md for the current task, incident notes and backlog when resuming work. Check Git for the latest status.
 
+# Язык проекта
+
+Сообщения коммитов, заголовки и описания PR, документацию и рабочие заметки пиши по-русски. Имена веток и идентификаторы в коде оставляй на английском.
+
 # Git workflow
 
 - Before making changes for a new task, check the working tree and run `git fetch origin main`. Preserve unrelated work.

@@ -17,6 +17,7 @@ from app.polling import PollingLockLost, polling_lock
 from app.db.database import init_db, close_db
 from app.db.repositories import users
 from app.services.access import AccessPolicy
+from app.services.health import install_health
 from app.bot.middleware import RegisterMiddleware, RateLimitMiddleware
 from app.bot.error_handler import router as error_router
 from app.bot.handlers_core import router as core_router
@@ -143,6 +144,8 @@ async def run_bot(bot: Bot):
         roulette=roulette, duels=duels, blackjack=blackjack, loans=Loans(),
     )
 
+    install_health(dp, scheduler)
+
     # Register middleware
     limiter = RateLimitMiddleware()
     for observer in (dp.message, dp.callback_query, dp.message_reaction):
@@ -182,6 +185,7 @@ async def run_bot(bot: Bot):
     await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeAllGroupChats())
     if cfg.SUPERADMIN_ID:
         superadmin_commands = BOT_COMMANDS + [
+            BotCommand(command="health", description="Состояние бота и графиков света"),
             BotCommand(command="backlog", description="Беклог обращений"),
             BotCommand(command="export_bugs", description="Экспорт фидбека в HTML"),
         ]
@@ -225,6 +229,7 @@ def run():
         # asyncio.run has drained polling tasks. Rebuild routers, timers and the
         # database pool in a clean interpreter, without depending on Railway.
         logger.warning("Restarting after loss of the PostgreSQL polling lock")
+        os.environ["BOT_LOCK_RESTARTS"] = str(int(os.getenv("BOT_LOCK_RESTARTS", "0")) + 1)
         os.execv(sys.executable, [sys.executable, *sys.argv])
 
 

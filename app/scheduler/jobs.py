@@ -15,7 +15,7 @@ async def deliver_reminder(chat_id: int, reminder_id: int, text: str):
 
 async def refresh_cards():
     from app.services.electricity import refresh_cards as refresh
-    await refresh(current_job.get().bot)
+    return await refresh(current_job.get().bot)
 
 
 async def broadcast_weather():

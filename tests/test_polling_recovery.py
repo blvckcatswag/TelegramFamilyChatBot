@@ -114,6 +114,7 @@ def test_restart_only_after_cleanup_and_reacquire(monkeypatch):
         replacement.execute.assert_awaited_once()
 
     monkeypatch.setattr(main, "run_bot", run_bot)
+    monkeypatch.setenv("BOT_LOCK_RESTARTS", "0")
     restart = Mock()
     monkeypatch.setattr(main.os, "execv", restart)
     main.run()
@@ -124,6 +125,7 @@ def test_restart_only_after_cleanup_and_reacquire(monkeypatch):
     main.run()
     assert close.await_count == 2
     assert restart.call_count == 1
+    assert os.environ["BOT_LOCK_RESTARTS"] == "1"
 
 
 @pytest.mark.skipif(os.getenv("TEST_POLLING_POSTGRES") != "1", reason="requires CI PostgreSQL")

@@ -30,6 +30,9 @@ class AccessPolicy:
         return await self.roles.get_user_role(user_id, chat_id) == "owner"
 
     def can_review_feedback(self, user_id: int, chat: ChatRef | None) -> bool:
+        return self.is_private_superadmin(user_id, chat)
+
+    def is_private_superadmin(self, user_id: int, chat: ChatRef | None) -> bool:
         return (
             self.is_superadmin(user_id)
             and chat is not None
