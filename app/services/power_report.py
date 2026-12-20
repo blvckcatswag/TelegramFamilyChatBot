@@ -32,11 +32,14 @@ def summarize(cache: dict, cities: dict, failures: int, now: datetime) -> PowerR
     rows = []
     fresh = 0
     for city, operator, _ in cities.values():
-        statuses = [line_status(result[1], now) for key, result in cache.items()
-                    if isinstance(key, tuple) and key[0] == operator]
+        responses = [result[1] for key, result in cache.items()
+                     if isinstance(key, tuple) and key[0] == operator]
+        statuses = [line_status(data, now) for data in responses]
         if not statuses:
             continue
         fresh += statuses.count("актуально")
         icon = "🟢" if all(s == "актуально" for s in statuses) else "🟡"
-        rows.append(f"{icon} {city} · {', '.join(sorted(set(statuses)))}")
+        backup = any(data and data.get("source") == "kolybude" for data in responses)
+        label = " · резерв Коли буде" if backup else ""
+        rows.append(f"{icon} {city} · {', '.join(sorted(set(statuses)))}{label}")
     return PowerReport(tuple(rows), failures, fresh)

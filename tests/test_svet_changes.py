@@ -6,7 +6,11 @@ import pytest
 from app.db.database import init_db, close_db
 from app.services import electricity as power
 from app.services.electricity_alerts import changes, notify, set_muted
-from app.services.sumy import parse_sumy
+from app.services.kolybude import parse_queue
+
+
+def parse_sumy(page, line, now):
+    return parse_queue(page, "sumyoblenergo", line, now)
 
 
 NOW = datetime(2026, 12, 20, 11, 15, tzinfo=power.KYIV)
@@ -31,7 +35,11 @@ async def test_fallback_when_primary_down(monkeypatch):
     await init_db("sqlite:///:memory:")
     try:
         monkeypatch.setattr(power, "fetch", AsyncMock(side_effect=TimeoutError))
-        monkeypatch.setattr(power, "okhtyrka", AsyncMock(return_value=("🔴 Света нет", {})))
+        async def backup(session, operator, line, now):
+            if operator == "sumyoblenergo":
+                return {"operator": {"updated_at": now.isoformat(), "stale": False},
+                        "group": {"state": "off", "today": []}}
+        monkeypatch.setattr(power, "queue_schedule", backup)
         assert "Ахтырка 5.1 · 🔴" in await power.morning_summary(-1, {})
     finally:
         await close_db()

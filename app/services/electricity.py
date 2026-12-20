@@ -17,6 +17,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db.database import get_db
+from app.services.kolybude import REGIONS, queue_schedule
 from app.services.electricity_alerts import changes, muted_cities, notify, set_muted
 
 router = Router(name="electricity")
@@ -123,15 +124,31 @@ async def schedule(session, operator, line, now):
     return "⚪ График недоступен", None
 
 
-async def okhtyrka(session, line, now):
-    from app.services.sumy import sumy_schedule
+async def with_backup(session, operator, line, now, primary):
+    text, data = primary
+    group = data["group"] if data else {}
+    if group.get("class") == "emergency":
+        return primary
+    fresh = False
+    if data and not data.get("demo"):
+        source = data["operator"]
+        age = now.timestamp() - parse_time(source["updated_at"]).timestamp()
+        fresh = not source["stale"] and 0 <= age <= 2700
+        if fresh and group.get("today") and group.get("state") != "unknown":
+            return primary
     try:
-        data = await sumy_schedule(session, line, now)
-        if data:
-            return describe(data, now), data
+        backup = await queue_schedule(session, operator, line, now)
+        if backup:
+            if fresh:
+                backup["group"]["tomorrow"] = group.get("tomorrow") or []
+            backup["source"] = "kolybude"
+            logger.info("Резервный график для %s %s", operator, line)
+            return describe(backup, now) + "\nИсточник · Коли буде", backup
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
-        logger.warning("Failed to read Sumy queue %s", line)
-    return "⚪ График недоступен", None
+        logger.warning("Не удалось получить резервный график для %s %s", operator, line)
+    if data and not group.get("today") and not text.startswith("⚪"):
+        return text + "\n⚪ Нет графика на сегодня", data
+    return primary
 
 
 async def save(chat, user, city, line):
@@ -195,8 +212,8 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
                 result = ("⚪ Нет подтверждённых данных", None)
                 if live:
                     result = await schedule(session, op, line, now)
-                if op == "sumyoblenergo" and result[0].startswith("⚪"):
-                    result = await okhtyrka(session, line, now)
+                if op in REGIONS:
+                    result = await with_backup(session, op, line, now, result)
                 cache[op, line] = result
             return cache[op, line][0]
 

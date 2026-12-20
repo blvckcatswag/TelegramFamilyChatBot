@@ -37,7 +37,7 @@ async def test_selection(monkeypatch):
         message = MagicMock(answer=AsyncMock())
         message.chat.id = 1
         message.answer.return_value.message_id = 123
-        monkeypatch.setattr(power, "okhtyrka", AsyncMock(return_value=("⚪ Нет данных", None)))
+        monkeypatch.setattr(power, "queue_schedule", AsyncMock(return_value=None))
         monkeypatch.setattr(power, "fetch", AsyncMock(return_value={"demo": True}))
         await power.show(message, 2)
         text = message.answer.await_args.args[0]
@@ -100,6 +100,7 @@ async def test_outage_alerts(monkeypatch):
     monkeypatch.setattr(power, "datetime", MagicMock(now=lambda tz: now,
                                                      fromisoformat=datetime.fromisoformat))
     monkeypatch.setattr(power, "fetch", fetch)
+    monkeypatch.setattr(power, "queue_schedule", AsyncMock(return_value=None))
     await init_db("sqlite:///:memory:")
     try:
         db = await get_db()
