@@ -5,6 +5,7 @@ from unittest.mock import AsyncMock, Mock
 import pytest
 from aiogram.types import Message, Chat, User
 from app.bot import middleware
+from app.services.access import AccessPolicy
 from app.services.reminders import handler as reminders
 
 from app.db import database, repositories as repo
@@ -13,12 +14,11 @@ from app.services.feedback import export
 from app.services.feedback import handler as feedback
 
 pytestmark = pytest.mark.asyncio
+ACCESS = AccessPolicy(100, repo.users)
 
 
 @pytest.fixture
 def member(monkeypatch):
-    monkeypatch.setattr(admin, "SUPERADMIN_ID", 100)
-    monkeypatch.setattr(export.cfg, "SUPERADMIN_ID", 100)
     monkeypatch.setattr(database, "get_db", AsyncMock(side_effect=AssertionError("Unexpected DB access")))
     return SimpleNamespace(
         from_user=SimpleNamespace(id=200), chat=SimpleNamespace(id=-10, type="group"),
@@ -28,14 +28,14 @@ def member(monkeypatch):
 
 
 async def test_member_cannot_read_global_stats(member):
-    await admin.cmd_admin_stats(member)
+    await admin.cmd_admin_stats(member, ACCESS)
     member.answer.assert_not_awaited()
 
 
 async def test_member_cannot_export_feedback(member, monkeypatch):
     fetch = AsyncMock(return_value=[])
     monkeypatch.setattr(repo.feedback, "get_all_feedback", fetch)
-    await export.cmd_export_bugs(member)
+    await export.cmd_export_bugs(member, ACCESS)
     fetch.assert_not_awaited()
     member.answer_document.assert_not_awaited()
 
@@ -45,7 +45,7 @@ async def test_transfer_checks_role_in_current_chat(member, monkeypatch):
     change = AsyncMock()
     monkeypatch.setattr(repo.users, "get_user_role", role)
     monkeypatch.setattr(repo.users, "assign_owner", change)
-    await admin.cmd_transfer_owner(member)
+    await admin.cmd_transfer_owner(member, ACCESS)
     role.assert_awaited_once_with(200, -10)
     change.assert_not_awaited()
     member.answer.assert_awaited_once()
@@ -71,7 +71,7 @@ async def test_superadmin_export_only_in_private(member, monkeypatch, private):
         member.chat = SimpleNamespace(id=100, type="private")
     fetch = AsyncMock(return_value=[])
     monkeypatch.setattr(repo.feedback, "get_all_feedback", fetch)
-    await export.cmd_export_bugs(member)
+    await export.cmd_export_bugs(member, ACCESS)
     assert fetch.await_count == int(private)
     assert member.answer_document.await_count == int(private)
 
@@ -82,16 +82,16 @@ async def test_feedback_backlog_requires_private_chat(member, monkeypatch):
     close = AsyncMock()
     monkeypatch.setattr(feedback, "_show_backlog", show)
     monkeypatch.setattr(repo.feedback, "close_feedback", close)
-    await feedback.cmd_backlog(member)
+    await feedback.cmd_backlog(member, ACCESS)
     member.message = SimpleNamespace(chat=member.chat)
     member.data = "backlog:page:1"
-    await feedback.cb_backlog_page(member)
+    await feedback.cb_backlog_page(member, ACCESS)
     member.data = "backlog:close:7"
-    await feedback.cb_backlog_close(member)
+    await feedback.cb_backlog_close(member, ACCESS)
     show.assert_not_awaited()
     close.assert_not_awaited()
     member.chat = SimpleNamespace(id=100, type="private")
-    await feedback.cmd_backlog(member)
+    await feedback.cmd_backlog(member, ACCESS)
     show.assert_awaited_once_with(member)
 
 

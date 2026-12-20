@@ -5,10 +5,10 @@ from aiogram.filters import Command
 from aiogram.types import Message, ChatMemberUpdated
 from aiogram.filters import ChatMemberUpdatedFilter, IS_NOT_MEMBER, IS_MEMBER
 
+from app.services.access import AccessPolicy
 from app.db.repositories import chats as chats_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import users as users_repo
-from app.config.settings import SUPERADMIN_ID
 from app.utils.reply_keyboards import kb_start
 
 router = Router()
@@ -68,12 +68,11 @@ async def on_bot_removed(event: ChatMemberUpdated):
 # ──────────────────── Transfer ownership ────────────────────
 
 @router.message(Command("transfer_owner"))
-async def cmd_transfer_owner(message: Message):
+async def cmd_transfer_owner(message: Message, access: AccessPolicy):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    role = await users_repo.get_user_role(user_id, chat_id)
-    if role != "owner" and user_id != SUPERADMIN_ID:
+    if not await access.can_manage_chat(user_id, chat_id):
         await message.answer("⛔ Только для OWNER!")
         return
 
@@ -91,8 +90,9 @@ async def cmd_transfer_owner(message: Message):
         language_code=new_owner.language_code,
         is_premium=bool(new_owner.is_premium),
     )
-    if not await users_repo.assign_owner(chat_id, new_owner.id, actor_id=user_id,
-                                   override=user_id == SUPERADMIN_ID):
+    if not await users_repo.assign_owner(
+        chat_id, new_owner.id, actor_id=user_id, override=access.is_superadmin(user_id),
+    ):
         await message.answer("Не удалось передать права. Проверьте текущего владельца.")
         return
     await message.answer(f"✅ OWNER передан {escape(new_owner.first_name)}!")
@@ -100,13 +100,9 @@ async def cmd_transfer_owner(message: Message):
 
 # ──────────────────── SUPERADMIN commands ────────────────────
 
-def is_superadmin(user_id: int) -> bool:
-    return user_id == SUPERADMIN_ID
-
-
 @router.message(Command("admin_stats"))
-async def cmd_admin_stats(message: Message):
-    if not is_superadmin(message.from_user.id):
+async def cmd_admin_stats(message: Message, access: AccessPolicy):
+    if not access.is_superadmin(message.from_user.id):
         return
 
     chat_count = await chats_repo.get_chat_count()
@@ -122,8 +118,8 @@ async def cmd_admin_stats(message: Message):
 
 
 @router.message(Command("admin_broadcast"))
-async def cmd_admin_broadcast(message: Message, bot: Bot):
-    if not is_superadmin(message.from_user.id):
+async def cmd_admin_broadcast(message: Message, bot: Bot, access: AccessPolicy):
+    if not access.is_superadmin(message.from_user.id):
         return
 
     args = message.text.split(maxsplit=1)
@@ -147,8 +143,8 @@ async def cmd_admin_broadcast(message: Message, bot: Bot):
 
 
 @router.message(Command("admin_ban"))
-async def cmd_admin_ban(message: Message):
-    if not is_superadmin(message.from_user.id):
+async def cmd_admin_ban(message: Message, access: AccessPolicy):
+    if not access.is_superadmin(message.from_user.id):
         return
 
     args = message.text.split()
@@ -167,8 +163,8 @@ async def cmd_admin_ban(message: Message):
 
 
 @router.message(Command("admin_unban"))
-async def cmd_admin_unban(message: Message):
-    if not is_superadmin(message.from_user.id):
+async def cmd_admin_unban(message: Message, access: AccessPolicy):
+    if not access.is_superadmin(message.from_user.id):
         return
 
     args = message.text.split()
@@ -187,8 +183,8 @@ async def cmd_admin_unban(message: Message):
 
 
 @router.message(Command("admin_chat"))
-async def cmd_admin_chat(message: Message):
-    if not is_superadmin(message.from_user.id):
+async def cmd_admin_chat(message: Message, access: AccessPolicy):
+    if not access.is_superadmin(message.from_user.id):
         return
 
     args = message.text.split()
@@ -202,25 +198,19 @@ async def cmd_admin_chat(message: Message):
         await message.answer("❌ Неверный chat_id")
         return
 
-    from app.db.database import get_db
-    db = await get_db()
-
-    chat = await db.fetchrow("SELECT * FROM Chat WHERE chat_id=$1", target_chat_id)
+    chat = await chats_repo.get_chat_summary(target_chat_id)
     if not chat:
         await message.answer("❌ Чат не найден.")
         return
 
-    users = await db.fetch('SELECT * FROM "User" WHERE chat_id=$1', target_chat_id)
-    settings = await settings_repo.get_settings(target_chat_id)
-
     settings = await settings_repo.get_settings(target_chat_id)
 
     text = (
-        f"💬 <b>Чат: {chat.get('title', 'N/A')}</b>\n"
+        f"💬 <b>Чат: {escape(chat.get('title') or 'N/A')}</b>\n"
         f"ID: {target_chat_id}\n"
         f"Активен: {'Yes' if chat.get('is_active') else 'No'}\n"
         f"Забанен: {'Yes' if chat.get('is_banned') else 'No'}\n"
-        f"Пользователей: {len(users)}\n"
+        f"Пользователей: {chat['user_count']}\n"
         f"Погода: {'On' if settings.get('weather_enabled') else 'Off'}\n"
         f"Игры: {'On' if settings.get('games_enabled') else 'Off'}"
     )

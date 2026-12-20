@@ -11,8 +11,8 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message, BufferedInputFile
 
+from app.services.access import AccessPolicy
 from app.db.repositories import feedback as feedback_repo
-from app.config import settings as cfg
 
 
 router = Router()
@@ -122,10 +122,10 @@ def generate_html(items: list[dict]) -> str:
 # ── Handler ─────────────────────────────────────────────────────────
 
 @router.message(Command("export_bugs"))
-async def cmd_export_bugs(message: Message) -> None:
-    if message.from_user.id != cfg.SUPERADMIN_ID:
+async def cmd_export_bugs(message: Message, access: AccessPolicy) -> None:
+    if not access.is_superadmin(message.from_user.id):
         return
-    if message.chat.type != "private" or message.chat.id != message.from_user.id:
+    if not access.can_review_feedback(message.from_user.id, message.chat):
         await message.answer("Экспорт доступен только в личном чате с ботом.")
         return
 

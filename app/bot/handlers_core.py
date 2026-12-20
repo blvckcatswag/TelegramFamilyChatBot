@@ -6,6 +6,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import Message, CallbackQuery
 
+from app.services.access import AccessPolicy
 from app.db.repositories import blackjack as blackjack_repo
 from app.db.repositories import cactus as cactus_repo
 from app.db.repositories import cat as cat_repo
@@ -16,7 +17,6 @@ from app.db.repositories import reactions as reactions_repo
 from app.db.repositories import reminders as reminders_repo
 from app.db.repositories import roulette as roulette_repo
 from app.db.repositories import settings as settings_repo
-from app.db.repositories import users as users_repo
 from app.db.repositories import weather as weather_repo
 from app.bot.keyboards import (
     main_menu_kb, games_menu_kb, reminders_menu_kb, weather_menu_kb,
@@ -24,7 +24,6 @@ from app.bot.keyboards import (
 )
 
 from app.utils.helpers import mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
-from app.config.settings import SUPERADMIN_ID
 from app.utils.reply_keyboards import kb_start
 from app.texts import WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
 
@@ -256,12 +255,11 @@ async def cb_menu_help(callback: CallbackQuery):
 
 
 @router.callback_query(F.data == "menu:settings")
-async def cb_menu_settings(callback: CallbackQuery):
+async def cb_menu_settings(callback: CallbackQuery, access: AccessPolicy):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    role = await users_repo.get_user_role(user_id, chat_id)
-    if role != "owner" and user_id != SUPERADMIN_ID:
+    if not await access.can_manage_chat(user_id, chat_id):
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
 
@@ -274,16 +272,18 @@ async def cb_menu_settings(callback: CallbackQuery):
 
 
 @router.callback_query(F.data.startswith("setting:"))
-async def cb_toggle_setting(callback: CallbackQuery):
+async def cb_toggle_setting(callback: CallbackQuery, access: AccessPolicy):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    role = await users_repo.get_user_role(user_id, chat_id)
-    if role != "owner" and user_id != SUPERADMIN_ID:
+    if not await access.can_manage_chat(user_id, chat_id):
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
 
-    key = callback.data.split(":")[1]
+    key = callback.data.removeprefix("setting:")
+    if key not in settings_repo.TOGGLES:
+        await callback.answer("Неизвестная настройка.", show_alert=True)
+        return
     settings = await settings_repo.get_settings(chat_id)
     new_val = not bool(settings.get(key))
     await settings_repo.update_setting(chat_id, key, new_val)

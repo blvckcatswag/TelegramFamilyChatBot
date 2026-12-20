@@ -30,6 +30,7 @@ class _DeleteTriggerMiddleware(BaseMiddleware):
             pass
         return result
 
+from app.services.access import AccessPolicy
 from app.db.repositories import cactus as cactus_repo
 from app.db.repositories import cat as cat_repo
 from app.db.repositories import duels as duels_repo
@@ -37,10 +38,8 @@ from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import reactions as reactions_repo
 from app.db.repositories import roulette as roulette_repo
 from app.db.repositories import settings as settings_repo
-from app.db.repositories import users as users_repo
 from app.db.repositories import weather as weather_repo
 from app.bot.keyboards import settings_kb, weather_cities_delete_kb
-from app.config.settings import SUPERADMIN_ID
 from app.services.reminders.service import ReminderService
 from app.services.games.roulette import RouletteTimers
 
@@ -164,12 +163,11 @@ async def handle_donate(message: Message):
 
 
 @router.message(F.text == "⚙️ Настройки")
-async def handle_settings(message: Message):
+async def handle_settings(message: Message, access: AccessPolicy):
     logger.info("Reply KB: ⚙️ Настройки — user=%s", message.from_user.id)
     chat_id = message.chat.id
     user_id = message.from_user.id
-    role = await users_repo.get_user_role(user_id, chat_id)
-    if role != "owner" and user_id != SUPERADMIN_ID:
+    if not await access.can_manage_chat(user_id, chat_id):
         await message.answer(
             "❌ Настройки доступны только владельцу чата.",
             reply_markup=kb_menu(),

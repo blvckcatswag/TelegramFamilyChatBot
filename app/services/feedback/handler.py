@@ -9,6 +9,7 @@ from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
+from app.services.access import AccessPolicy
 from app.db.repositories import feedback as feedback_repo
 from app.config import settings as cfg
 
@@ -184,10 +185,17 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
 
 # ── Ответ суперадмина пользователю ──────────────────────────────────
 
+async def _allow_review(callback: CallbackQuery, access: AccessPolicy) -> bool:
+    chat = callback.message.chat if callback.message else None
+    if access.can_review_feedback(callback.from_user.id, chat):
+        return True
+    await callback.answer()
+    return False
+
+
 @router.callback_query(F.data.startswith("feedback:reply:"))
-async def cb_start_reply(callback: CallbackQuery, state: FSMContext) -> None:
-    if callback.from_user.id != cfg.SUPERADMIN_ID:
-        await callback.answer()
+async def cb_start_reply(callback: CallbackQuery, state: FSMContext, access: AccessPolicy) -> None:
+    if not await _allow_review(callback, access):
         return
 
     parts = callback.data.split(":")
@@ -203,8 +211,9 @@ async def cb_start_reply(callback: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.message(SuperadminReplyForm.waiting_text, F.text)
-async def process_superadmin_reply(message: Message, state: FSMContext) -> None:
-    if message.from_user.id != cfg.SUPERADMIN_ID:
+async def process_superadmin_reply(message: Message, state: FSMContext, access: AccessPolicy) -> None:
+    if not access.can_review_feedback(message.from_user.id, message.chat):
+        await state.clear()
         return
 
     data = await state.get_data()
@@ -256,33 +265,27 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
         await target.answer(text, reply_markup=kb, parse_mode="HTML")
 
 
-def _private_admin_chat(message: Message | None) -> bool:
-    return bool(message and message.chat.type == "private" and message.chat.id == cfg.SUPERADMIN_ID)
-
-
 @router.message(Command("backlog"))
-async def cmd_backlog(message: Message) -> None:
-    if message.from_user.id != cfg.SUPERADMIN_ID:
+async def cmd_backlog(message: Message, access: AccessPolicy) -> None:
+    if not access.is_superadmin(message.from_user.id):
         return
-    if not _private_admin_chat(message):
+    if not access.can_review_feedback(message.from_user.id, message.chat):
         await message.answer("Список обращений доступен только в личном чате с ботом.")
         return
     await _show_backlog(message)
 
 
 @router.callback_query(F.data.startswith("backlog:page:"))
-async def cb_backlog_page(callback: CallbackQuery) -> None:
-    if callback.from_user.id != cfg.SUPERADMIN_ID or not _private_admin_chat(callback.message):
-        await callback.answer()
+async def cb_backlog_page(callback: CallbackQuery, access: AccessPolicy) -> None:
+    if not await _allow_review(callback, access):
         return
     page = int(callback.data.split(":")[2])
     await _show_backlog(callback, page)
 
 
 @router.callback_query(F.data.startswith("backlog:close:"))
-async def cb_backlog_close(callback: CallbackQuery) -> None:
-    if callback.from_user.id != cfg.SUPERADMIN_ID or not _private_admin_chat(callback.message):
-        await callback.answer()
+async def cb_backlog_close(callback: CallbackQuery, access: AccessPolicy) -> None:
+    if not await _allow_review(callback, access):
         return
     feedback_id = int(callback.data.split(":")[2])
     await feedback_repo.close_feedback(feedback_id)
