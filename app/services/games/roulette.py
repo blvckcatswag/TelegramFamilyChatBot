@@ -9,6 +9,7 @@ import asyncio
 import json
 import logging
 import random
+from typing import Protocol
 from datetime import datetime, timedelta
 
 from aiogram import Router, F, Bot
@@ -27,6 +28,12 @@ from app.config import settings as cfg
 
 from app.texts import ROULETTE_SURVIVE, ROULETTE_DEATH
 from app.utils.helpers import now_kyiv, KYIV_TZ
+
+class RouletteTimers(Protocol):
+    def schedule_roulette_collect(self, chat_id: int, seconds: int) -> None: ...
+    def schedule_roulette_turn(self, chat_id: int, seconds: int) -> None: ...
+    def cancel_roulette_job(self, chat_id: int, kind: str) -> None: ...
+
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -210,9 +217,8 @@ async def _finish_game(bot: Bot, game: dict):
     await roulette_repo.delete_active_roulette(chat_id)
 
 
-async def _start_playing(bot: Bot, game: dict):
+async def _start_playing(bot: Bot, game: dict, roulette_timers: RouletteTimers):
     """Transition from collecting to playing phase."""
-    from app.scheduler.jobs import cancel_roulette_job, schedule_roulette_turn
 
     chat_id = game["chat_id"]
     players = game["players"]
@@ -242,13 +248,12 @@ async def _start_playing(bot: Bot, game: dict):
         chat_id, bullet_pos, [p["id"] for p in order],
     )
 
-    cancel_roulette_job(chat_id, "collect")
-    await _show_turn(bot, game)
+    roulette_timers.cancel_roulette_job(chat_id, "collect")
+    await _show_turn(bot, game, roulette_timers)
 
 
-async def _show_turn(bot: Bot, game: dict):
+async def _show_turn(bot: Bot, game: dict, roulette_timers: RouletteTimers):
     """Show current turn and schedule turn timeout."""
-    from app.scheduler.jobs import schedule_roulette_turn
 
     chat_id = game["chat_id"]
     order = game["play_order"]
@@ -269,7 +274,7 @@ async def _show_turn(bot: Bot, game: dict):
     if msg_id != game["msg_id"]:
         game["msg_id"] = msg_id
 
-    schedule_roulette_turn(chat_id, TURN_TIMEOUT)
+    roulette_timers.schedule_roulette_turn(chat_id, TURN_TIMEOUT)
 
 
 async def _solo_mode(bot: Bot, game: dict):
@@ -303,7 +308,7 @@ async def _solo_mode(bot: Bot, game: dict):
 
 # ── Scheduler-called functions ───────────────────────────────────────
 
-async def handle_collect_timeout(chat_id: int, bot: Bot):
+async def handle_collect_timeout(chat_id: int, bot: Bot, roulette_timers: RouletteTimers):
     """Called by scheduler when collection phase expires."""
     row = await roulette_repo.get_active_roulette(chat_id)
     if not row or row["phase"] != "collecting":
@@ -322,10 +327,10 @@ async def handle_collect_timeout(chat_id: int, bot: Bot):
         await _solo_mode(bot, game)
         return
 
-    await _start_playing(bot, game)
+    await _start_playing(bot, game, roulette_timers)
 
 
-async def handle_turn_timeout(chat_id: int, bot: Bot):
+async def handle_turn_timeout(chat_id: int, bot: Bot, roulette_timers: RouletteTimers):
     """Called by scheduler when current player's turn expires."""
     row = await roulette_repo.get_active_roulette(chat_id)
     if not row or row["phase"] != "playing":
@@ -366,12 +371,12 @@ async def handle_turn_timeout(chat_id: int, bot: Bot):
         results=json.dumps(game["results"]),
         current_idx=idx,
     )
-    await _show_turn(bot, game)
+    await _show_turn(bot, game, roulette_timers)
 
 
 # ── Handlers ─────────────────────────────────────────────────────────
 
-async def _try_join(bot: Bot, chat_id: int, user_id: int, first_name: str,
+async def _try_join(roulette_timers: RouletteTimers, bot: Bot, chat_id: int, user_id: int, first_name: str,
                     username: str | None, game: dict,
                     last_name: str | None = None, language_code: str | None = None,
                     is_premium: bool = False) -> str:
@@ -394,13 +399,13 @@ async def _try_join(bot: Bot, chat_id: int, user_id: int, first_name: str,
         game["msg_id"] = msg_id
 
     if len(players) >= 6:
-        await _start_playing(bot, game)
+        await _start_playing(bot, game, roulette_timers)
 
     return "joined"
 
 
 @router.message(Command("roulette"))
-async def cmd_roulette(message: Message, bot: Bot):
+async def cmd_roulette(message: Message, bot: Bot, roulette_timers: RouletteTimers):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
@@ -413,7 +418,7 @@ async def cmd_roulette(message: Message, bot: Bot):
     if row:
         game = _parse_game(row)
         if game["phase"] == "collecting":
-            status = await _try_join(bot, chat_id, user_id,
+            status = await _try_join(roulette_timers, bot, chat_id, user_id,
                                      message.from_user.first_name,
                                      message.from_user.username, game,
                                      last_name=message.from_user.last_name,
@@ -434,7 +439,6 @@ async def cmd_roulette(message: Message, bot: Bot):
         return
 
     # Create new game
-    from app.scheduler.jobs import schedule_roulette_collect
 
     sent = await message.answer("🔫 Запускаю...", parse_mode="HTML")
     players = [{"id": user_id, "name": message.from_user.first_name}]
@@ -448,11 +452,11 @@ async def cmd_roulette(message: Message, bot: Bot):
     }
     await _edit_or_send(bot, chat_id, sent.message_id,
                         _collecting_text(game), _join_kb(sent.message_id))
-    schedule_roulette_collect(chat_id, COLLECT_TIMEOUT)
+    roulette_timers.schedule_roulette_collect(chat_id, COLLECT_TIMEOUT)
 
 
 @router.callback_query(F.data.startswith("roulette:join:"))
-async def cb_join(callback: CallbackQuery, bot: Bot):
+async def cb_join(callback: CallbackQuery, bot: Bot, roulette_timers: RouletteTimers):
     chat_id = callback.message.chat.id
     cb_msg_id = int(callback.data.split(":")[2])
 
@@ -469,7 +473,7 @@ async def cb_join(callback: CallbackQuery, bot: Bot):
     user_id = callback.from_user.id
 
     try:
-        status = await _try_join(bot, chat_id, user_id,
+        status = await _try_join(roulette_timers, bot, chat_id, user_id,
                                  callback.from_user.first_name,
                                  callback.from_user.username, game,
                                  last_name=callback.from_user.last_name,
@@ -485,8 +489,7 @@ async def cb_join(callback: CallbackQuery, bot: Bot):
 
 
 @router.callback_query(F.data.startswith("roulette:shoot:"))
-async def cb_shoot(callback: CallbackQuery, bot: Bot):
-    from app.scheduler.jobs import cancel_roulette_job
+async def cb_shoot(callback: CallbackQuery, bot: Bot, roulette_timers: RouletteTimers):
 
     chat_id = callback.message.chat.id
     cb_msg_id = int(callback.data.split(":")[2])
@@ -506,7 +509,7 @@ async def cb_shoot(callback: CallbackQuery, bot: Bot):
         await callback.answer("Не твоя очередь, подожди 😏")
         return
 
-    cancel_roulette_job(chat_id, "turn")
+    roulette_timers.cancel_roulette_job(chat_id, "turn")
     await callback.answer()
 
     try:
@@ -542,14 +545,14 @@ async def cb_shoot(callback: CallbackQuery, bot: Bot):
                 current_idx=game["current_idx"],
                 results=json.dumps(game["results"]),
             )
-            await _show_turn(bot, game)
+            await _show_turn(bot, game, roulette_timers)
     except Exception as e:
         logger.error("Error in roulette shoot chat=%s: %s", chat_id, e)
         await roulette_repo.delete_active_roulette(chat_id)
 
 
 @router.callback_query(F.data == "game:roulette")
-async def cb_roulette_info(callback: CallbackQuery, bot: Bot):
+async def cb_roulette_info(callback: CallbackQuery, bot: Bot, roulette_timers: RouletteTimers):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
@@ -559,7 +562,7 @@ async def cb_roulette_info(callback: CallbackQuery, bot: Bot):
         game = _parse_game(row)
         if game["phase"] == "collecting":
             try:
-                status = await _try_join(bot, chat_id, user_id,
+                status = await _try_join(roulette_timers, bot, chat_id, user_id,
                                          callback.from_user.first_name,
                                          callback.from_user.username, game,
                                          last_name=callback.from_user.last_name,
