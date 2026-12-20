@@ -298,6 +298,12 @@ async def _init_postgres(db: Database):
         PRIMARY KEY(chat_id, city)
     );
 
+    CREATE TABLE IF NOT EXISTS ElectricityPlan (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL,
+        day TEXT NOT NULL, periods TEXT NOT NULL, token TEXT,
+        PRIMARY KEY(chat_id, city, line, day)
+    );
+
     CREATE TABLE IF NOT EXISTS ElectricityAlert (
         chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL,
         starts BIGINT NOT NULL, token TEXT NOT NULL,
@@ -558,6 +564,12 @@ async def _init_sqlite(db: Database):
     CREATE TABLE IF NOT EXISTS ElectricityMute (
         chat_id BIGINT NOT NULL, city TEXT NOT NULL,
         PRIMARY KEY(chat_id, city)
+    );
+
+    CREATE TABLE IF NOT EXISTS ElectricityPlan (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL,
+        day TEXT NOT NULL, periods TEXT NOT NULL, token TEXT,
+        PRIMARY KEY(chat_id, city, line, day)
     );
 
     CREATE TABLE IF NOT EXISTS ElectricityAlert (
