@@ -1,19 +1,26 @@
 from app.db import database
+from app.db.repositories._rows import records
+from app.models.games import Cactus
+from app.models.rankings import CactusRank
 
 
-async def get_cactus(chat_id: int, user_id: int) -> dict:
+async def get_cactus(chat_id: int, user_id: int) -> Cactus:
     db = await database.get_db()
-    row = await db.fetchrow(
-        "SELECT * FROM GameCactus WHERE chat_id=$1 AND user_id=$2", chat_id, user_id,
-    )
-    if row:
-        return dict(row)
-    await db.execute(
-        "INSERT INTO GameCactus (chat_id, user_id) VALUES ($1, $2) ON CONFLICT (chat_id, user_id) DO NOTHING",
-        chat_id, user_id,
-    )
-    row = await db.fetchrow("SELECT * FROM GameCactus WHERE chat_id=$1 AND user_id=$2", chat_id, user_id)
-    return dict(row)
+    query = """
+    SELECT id, chat_id, user_id, height_cm, last_play_date, total_plays,
+           waters_today
+    FROM GameCactus WHERE chat_id=$1 AND user_id=$2
+    """
+    row = await db.fetchrow(query, chat_id, user_id)
+    if row is None:
+        await db.execute(
+            "INSERT INTO GameCactus (chat_id, user_id) VALUES ($1, $2) ON CONFLICT (chat_id, user_id) DO NOTHING",
+            chat_id, user_id,
+        )
+        row = await db.fetchrow(query, chat_id, user_id)
+    if row is None:
+        raise RuntimeError("Missing cactus after creation")
+    return Cactus(**row)
 
 
 async def update_cactus(chat_id: int, user_id: int, height_cm: int, today: str,
@@ -40,11 +47,11 @@ async def reset_cactus(chat_id: int, user_id: int) -> None:
     )
 
 
-async def get_cactus_top(chat_id: int, limit: int = 10) -> list[dict]:
+async def get_cactus_top(chat_id: int, limit: int = 10) -> list[CactusRank]:
     db = await database.get_db()
-    return await db.fetch(
+    return records(CactusRank, await db.fetch(
         'SELECT gc.*, u.first_name, u.username FROM GameCactus gc '
         'JOIN "User" u ON gc.user_id=u.user_id AND gc.chat_id=u.chat_id '
         'WHERE gc.chat_id=$1 ORDER BY gc.height_cm DESC LIMIT $2',
         chat_id, limit,
-    )
+    ))

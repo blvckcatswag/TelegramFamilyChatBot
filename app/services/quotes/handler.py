@@ -2,6 +2,7 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 
+from app.services.quotes.views import render_quote
 from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import settings as settings_repo
 from app.bot.keyboards.inline import quotes_menu_kb, back_to_menu_kb
@@ -53,9 +54,8 @@ async def cmd_quote_random(message: Message):
     if not quote:
         await message.answer("💬 Нет сохранённых цитат.")
         return
-    author = quote.get("first_name") or quote.get("username") or "Неизвестный"
     await message.answer(
-        f"💬 <i>«{quote['text']}»</i>\n— {author}",
+        render_quote(quote),
         parse_mode="HTML",
     )
 
@@ -76,9 +76,7 @@ async def cmd_quote_last(message: Message):
         return
 
     lines = [f"📖 <b>Последние {len(quotes)} цитат</b>\n"]
-    for q in quotes:
-        author = q.get("first_name") or q.get("username") or "?"
-        lines.append(f"💬 <i>«{q['text'][:80]}{'...' if len(q['text']) > 80 else ''}»</i> — {author}")
+    lines.extend(render_quote(q, preview=True) for q in quotes)
 
     await message.answer("\n".join(lines), parse_mode="HTML")
 
@@ -92,10 +90,9 @@ async def cb_quote_random(callback: CallbackQuery):
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())
         await callback.answer()
         return
-    author = quote.get("first_name") or quote.get("username") or "Неизвестный"
     await safe_edit_text(
         callback.message,
-        f"💬 <i>«{quote['text']}»</i>\n— {author}",
+        render_quote(quote),
         reply_markup=quotes_menu_kb(), parse_mode="HTML",
     )
     await callback.answer()
@@ -110,9 +107,7 @@ async def cb_quote_last(callback: CallbackQuery):
         return
 
     lines = ["📖 <b>Последние 5 цитат</b>\n"]
-    for q in quotes:
-        author = q.get("first_name") or q.get("username") or "?"
-        lines.append(f"💬 <i>«{q['text'][:80]}»</i> — {author}")
+    lines.extend(render_quote(q, preview=True) for q in quotes)
 
     await safe_edit_text(callback.message, "\n".join(lines), reply_markup=quotes_menu_kb(), parse_mode="HTML")
     await callback.answer()

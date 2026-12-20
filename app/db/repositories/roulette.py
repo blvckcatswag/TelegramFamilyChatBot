@@ -1,4 +1,6 @@
 from app.db import database
+from app.db.repositories._rows import optional_record, records
+from app.models.roulette import RouletteRow
 
 
 async def create_roulette(chat_id: int, participants: str, loser_id: int) -> int:
@@ -7,6 +9,8 @@ async def create_roulette(chat_id: int, participants: str, loser_id: int) -> int
         "INSERT INTO Roulette (chat_id, participants, loser_id) VALUES ($1, $2, $3) RETURNING id",
         chat_id, participants, loser_id,
     )
+    if rid is None:
+        raise RuntimeError("Insert returned no ID")
     return rid
 
 
@@ -42,16 +46,16 @@ async def create_active_roulette(chat_id: int, msg_id: int, players_json: str) -
     )
 
 
-async def get_active_roulette(chat_id: int) -> dict | None:
+async def get_active_roulette(chat_id: int) -> RouletteRow | None:
     db = await database.get_db()
-    return await db.fetchrow(
+    return optional_record(RouletteRow, await db.fetchrow(
         "SELECT * FROM RouletteActiveGame WHERE chat_id=$1", chat_id,
-    )
+    ))
 
 
-async def get_all_active_roulettes() -> list[dict]:
+async def get_all_active_roulettes() -> list[RouletteRow]:
     db = await database.get_db()
-    return await db.fetch("SELECT * FROM RouletteActiveGame")
+    return records(RouletteRow, await db.fetch("SELECT * FROM RouletteActiveGame"))
 
 
 async def update_active_roulette(chat_id: int, **fields) -> None:

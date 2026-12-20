@@ -156,9 +156,9 @@ async def cmd_mystats(message: Message):
 
     text = (
         f"👤 <b>Статистика {message.from_user.first_name}</b>\n\n"
-        f"🌵 Кактус: {cactus['height_cm']} см ({cactus['total_plays']} поливов)\n"
-        f"🐈 Кот: {cat['mood_score']} очков ({cat['total_plays']} кормлений)\n"
-        f"⚔️ Дуэли: {duel_stats['wins']}/{duel_stats['total']} побед\n"
+        f"🌵 Кактус: {cactus.height_cm} см ({cactus.total_plays} поливов)\n"
+        f"🐈 Кот: {cat.mood_score} очков ({cat.total_plays} кормлений)\n"
+        f"⚔️ Дуэли: {duel_stats.wins}/{duel_stats.total} побед\n"
         f"🔫 Рулетка: выжил {roulette_survived} раз\n"
         f"👍 Реакций получено: {reactions_received}\n"
         f"💰 Кредиты: {bj['balance']} (макс: {bj['max_balance']})"
@@ -306,9 +306,9 @@ async def cb_stats_my(callback: CallbackQuery):
 
     text = (
         f"👤 <b>Статистика {callback.from_user.first_name}</b>\n\n"
-        f"🌵 Кактус: {cactus['height_cm']} см ({cactus['total_plays']} поливов)\n"
-        f"🐈 Кот: {cat['mood_score']} очков ({cat['total_plays']} кормлений)\n"
-        f"⚔️ Дуэли: {duel_stats['wins']}/{duel_stats['total']} побед\n"
+        f"🌵 Кактус: {cactus.height_cm} см ({cactus.total_plays} поливов)\n"
+        f"🐈 Кот: {cat.mood_score} очков ({cat.total_plays} кормлений)\n"
+        f"⚔️ Дуэли: {duel_stats.wins}/{duel_stats.total} побед\n"
         f"🔫 Рулетка: выжил {roulette_survived} раз\n"
         f"👍 Реакций: {reactions_received}"
     )

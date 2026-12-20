@@ -1,11 +1,13 @@
 from app.db import database
+from app.db.repositories._rows import optional_record, record, records
+from app.models.identity import Chat, ChatCount, ChatSummary
 
 
 async def get_or_create_chat(
     chat_id: int,
     title: str | None = None,
     owner_user_id: int | None = None,
-) -> dict:
+) -> Chat:
     db = await database.get_db()
 
     await db.execute(
@@ -29,7 +31,7 @@ async def get_or_create_chat(
     )
 
     row = await db.fetchrow("SELECT * FROM Chat WHERE chat_id=$1", chat_id)
-    return row
+    return record(Chat, row)
 
 
 async def set_chat_active(chat_id: int, active: bool) -> None:
@@ -48,21 +50,21 @@ async def is_chat_banned(chat_id: int) -> bool:
     return bool(row and row["is_banned"])
 
 
-async def get_all_active_chats() -> list[dict]:
+async def get_all_active_chats() -> list[Chat]:
     db = await database.get_db()
-    return await db.fetch("SELECT * FROM Chat WHERE is_active=$1 AND is_banned=$2", True, False)
+    return records(Chat, await db.fetch("SELECT * FROM Chat WHERE is_active=$1 AND is_banned=$2", True, False))
 
 
-async def get_chat_summary(chat_id: int) -> dict | None:
+async def get_chat_summary(chat_id: int) -> ChatSummary | None:
     db = await database.get_db()
-    return await db.fetchrow(
+    return optional_record(ChatSummary, await db.fetchrow(
         """SELECT title, is_active, is_banned,
                   (SELECT COUNT(*) FROM "User" WHERE chat_id=$1) AS user_count
            FROM Chat WHERE chat_id=$1""", chat_id,
-    )
+    ))
 
 
-async def get_chat_count() -> dict:
+async def get_chat_count() -> ChatCount:
     db = await database.get_db()
     total = await db.fetchval("SELECT COUNT(*) FROM Chat")
     active = await db.fetchval("SELECT COUNT(*) FROM Chat WHERE is_active=$1", True)

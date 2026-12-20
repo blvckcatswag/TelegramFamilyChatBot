@@ -5,6 +5,7 @@ from aiogram import Bot
 from aiogram.exceptions import TelegramBadRequest
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
+from app.models.roulette import Lobby, Round
 from .engine import _current_player
 
 logger = logging.getLogger(__name__)
@@ -24,7 +25,7 @@ def _shoot_kb(turn: str) -> InlineKeyboardMarkup:
 
 # ── Message builders ─────────────────────────────────────────────────
 
-def _collecting_text(game: dict) -> str:
+def _collecting_text(game: Lobby) -> str:
     players = game["players"]
     plist = "\n".join(
         f"  {i + 1}. {escape(p['name'])}" for i, p in enumerate(players)
@@ -37,7 +38,7 @@ def _collecting_text(game: dict) -> str:
     )
 
 
-def _playing_text(game: dict) -> str:
+def _playing_text(game: Round) -> str:
     lines = [f"🎰 <b>Русская рулетка</b> | Выстрел {game['shot_count'] + 1} из 6\n"]
     for r in game["results"]:
         lines.append(r)
@@ -47,7 +48,7 @@ def _playing_text(game: dict) -> str:
     return "\n".join(lines)
 
 
-def _final_text(game: dict) -> str:
+def _final_text(game: Round) -> str:
     lines = ["🎰 <b>Русская рулетка — ФИНАЛ</b>\n"]
     for r in game["results"]:
         lines.append(r)

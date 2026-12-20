@@ -41,21 +41,21 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
 
     cat = await cat_repo.get_cat(chat_id, user_id)
     today = today_str()
-    affinity = cat.get("affinity")
+    affinity = cat.affinity
     if affinity is None:
         affinity = 25
-    actions_today = cat.get("actions_today", 0) or 0
+    actions_today = cat.actions_today or 0
 
-    cooldown_field = {
-        "feed": "last_feed_date",
-        "pet": "last_pet_date",
-        "play": "last_played_date",
+    cooldown_field, last_action = {
+        "feed": ("last_feed_date", cat.last_feed_date),
+        "pet": ("last_pet_date", cat.last_pet_date),
+        "play": ("last_played_date", cat.last_played_date),
     }[action]
 
-    if cat.get(cooldown_field) == today:
+    if last_action == today:
         return {"feed": CAT_FEED_COOLDOWN, "pet": CAT_PET_COOLDOWN, "play": CAT_PLAY_COOLDOWN}[action]
 
-    if cat["last_play_date"] != today:
+    if cat.last_play_date != today:
         actions_today = 0
 
     actions_today += 1
@@ -63,9 +63,9 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
     # Easter egg check (very rare)
     if random.random() < cfg.CAT_CACTUS_EASTER_EGG_CHANCE:
         cactus = await cactus_repo.get_cactus(chat_id, user_id)
-        new_height = max(0, cactus["height_cm"] - 3)
+        new_height = max(0, cactus.height_cm - 3)
         await cactus_repo.update_cactus(chat_id, user_id, new_height, today)
-        new_mood = cat["mood_score"] - 5
+        new_mood = cat.mood_score - 5
         new_affinity = max(0, affinity - 5)
         await cat_repo.update_cat(chat_id, user_id, new_mood, today,
                               affinity=new_affinity, action_field=cooldown_field,
@@ -76,7 +76,7 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
     # Low affinity negative events (<19%)
     if affinity < 19 and random.random() < 0.35:
         event = random.choice(CAT_LOW_AFFINITY_EVENTS)
-        new_mood = cat["mood_score"] - 2
+        new_mood = cat.mood_score - 2
 
         if "кактус" in event.lower():
             await cactus_repo.reset_cactus(chat_id, user_id)
@@ -92,7 +92,7 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
 
     text, mood_delta, new_affinity, damage = _normal_action(action, affinity)
     await cat_repo.update_cat(
-        chat_id, user_id, cat["mood_score"] + mood_delta, today,
+        chat_id, user_id, cat.mood_score + mood_delta, today,
         affinity=new_affinity, action_field=cooldown_field, actions_today=actions_today,
     )
     if damage:

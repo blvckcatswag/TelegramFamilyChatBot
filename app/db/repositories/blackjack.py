@@ -1,10 +1,13 @@
 from datetime import datetime, timedelta
 
 from app.db import database
+from app.db.repositories._rows import record, records
+from app.models.games import BlackjackProfile
+from app.models.rankings import BlackjackRank, Lender
 from app.utils.helpers import KYIV_TZ, now_kyiv
 
 
-async def get_blackjack_profile(chat_id: int, user_id: int) -> dict:
+async def get_blackjack_profile(chat_id: int, user_id: int) -> BlackjackProfile:
     db = await database.get_db()
     row = await db.fetchrow(
         "SELECT * FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2",
@@ -18,7 +21,7 @@ async def get_blackjack_profile(chat_id: int, user_id: int) -> dict:
         row = await db.fetchrow(
             "SELECT * FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2", chat_id, user_id
         )
-    return row
+    return record(BlackjackProfile, row)
 
 
 async def update_blackjack_balance(chat_id: int, user_id: int, delta: int, outcome: str):
@@ -71,9 +74,9 @@ async def claim_weekly_credits(chat_id: int, user_id: int) -> bool | datetime:
         return True
 
 
-async def get_blackjack_top(chat_id: int, limit: int = 5) -> list[dict]:
+async def get_blackjack_top(chat_id: int, limit: int = 5) -> list[BlackjackRank]:
     db = await database.get_db()
-    return await db.fetch(
+    return records(BlackjackRank, await db.fetch(
         """SELECT bp.user_id, bp.balance, bp.wins, bp.losses, bp.total_games,
                   u.first_name, u.username
            FROM BlackjackProfile bp
@@ -81,20 +84,20 @@ async def get_blackjack_top(chat_id: int, limit: int = 5) -> list[dict]:
            WHERE bp.chat_id=$1
            ORDER BY bp.balance DESC LIMIT $2""",
         chat_id, limit,
-    )
+    ))
 
 
-async def get_blackjack_lenders(chat_id: int, exclude_user_id: int, min_balance: int = 1000) -> list[dict]:
+async def get_blackjack_lenders(chat_id: int, exclude_user_id: int, min_balance: int = 1000) -> list[Lender]:
     """Return users in chat who have enough credits to lend."""
     db = await database.get_db()
-    return await db.fetch(
+    return records(Lender, await db.fetch(
         """SELECT bp.user_id, bp.balance, u.first_name, u.username
            FROM BlackjackProfile bp
            JOIN "User" u ON bp.user_id=u.user_id AND bp.chat_id=u.chat_id
            WHERE bp.chat_id=$1 AND bp.user_id != $2 AND bp.balance >= $3
            ORDER BY bp.balance DESC LIMIT 8""",
         chat_id, exclude_user_id, min_balance,
-    )
+    ))
 
 
 async def transfer_blackjack_credits(chat_id: int, from_user_id: int, to_user_id: int, amount: int) -> bool:

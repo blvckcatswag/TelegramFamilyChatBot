@@ -42,15 +42,15 @@ async def water(chat_id: int, user_id: int) -> tuple[str, bool]:
     cactus = await cactus_repo.get_cactus(chat_id, user_id)
     today = today_str()
 
-    waters_today = cactus.get("waters_today", 0) or 0
-    if cactus["last_play_date"] != today:
+    waters_today = cactus.waters_today or 0
+    if cactus.last_play_date != today:
         waters_today = 0
 
     chance_idx = min(waters_today, len(OVERWATER_CHANCES) - 1)
     overwater_chance = OVERWATER_CHANCES[chance_idx]
 
     if random.random() < overwater_chance:
-        old_height = cactus["height_cm"]
+        old_height = cactus.height_cm
         await cactus_repo.reset_cactus(chat_id, user_id)
         return random.choice(CACTUS_DEATH).format(height=old_height), False
 
@@ -58,13 +58,13 @@ async def water(chat_id: int, user_id: int) -> tuple[str, bool]:
 
     roll = random.random()
     if roll < cfg.CACTUS_NEGATIVE_CHANCE:
-        new_height = max(0, cactus["height_cm"] - 1)
+        new_height = max(0, cactus.height_cm - 1)
         await cactus_repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
 
         return random.choice(CACTUS_NEGATIVE) + f"\n📉 Штраф: -1 см (= {new_height} см)", True
 
     # Success
-    new_height = cactus["height_cm"] + 1
+    new_height = cactus.height_cm + 1
     await cactus_repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
 
     stage_emoji, stage_name = _get_stage(new_height)

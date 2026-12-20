@@ -1,12 +1,14 @@
 from datetime import datetime
 
 from app.db import database
+from app.db.repositories._rows import optional_record, record
+from app.models.identity import User
 
 
 async def get_or_create_user(user_id: int, chat_id: int, username: str | None = None,
                              first_name: str | None = None, role: str = "user",
                              last_name: str | None = None, language_code: str | None = None,
-                             is_premium: bool = False) -> dict:
+                             is_premium: bool = False) -> User:
     db = await database.get_db()
     row = await db.fetchrow(
         'SELECT * FROM "User" WHERE user_id=$1 AND chat_id=$2', user_id, chat_id
@@ -24,7 +26,7 @@ async def get_or_create_user(user_id: int, chat_id: int, username: str | None = 
             username, first_name, last_name, language_code, is_premium,
             datetime.utcnow(), user_id, chat_id,
         )
-        return dict(row)
+        return record(User, row)
     await db.execute(
         """INSERT INTO "User" (user_id, chat_id, username, first_name, last_name,
                                language_code, is_premium, role)
@@ -33,15 +35,15 @@ async def get_or_create_user(user_id: int, chat_id: int, username: str | None = 
         language_code, is_premium, role,
     )
     row = await db.fetchrow('SELECT * FROM "User" WHERE user_id=$1 AND chat_id=$2', user_id, chat_id)
-    return dict(row)
+    return record(User, row)
 
 
-async def get_user_by_username(chat_id: int, username: str) -> dict | None:
+async def get_user_by_username(chat_id: int, username: str) -> User | None:
     db = await database.get_db()
-    return await db.fetchrow(
+    return optional_record(User, await db.fetchrow(
         'SELECT * FROM "User" WHERE chat_id=$1 AND LOWER(username)=LOWER($2)',
         chat_id, username,
-    )
+    ))
 
 
 async def get_user_role(user_id: int, chat_id: int) -> str:

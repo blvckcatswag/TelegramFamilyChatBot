@@ -5,6 +5,7 @@ from copy import deepcopy
 from dataclasses import dataclass
 from typing import Protocol
 
+from app.models.games import BlackjackProfile
 from .engine import BlackjackGame, Result, STAKES
 
 Key = tuple[int, int]  # chat, player
@@ -12,7 +13,7 @@ TimeoutHandler = Callable[[int, int], Awaitable[None]]
 
 
 class AccountStore(Protocol):
-    async def get_blackjack_profile(self, chat_id: int, user_id: int) -> dict: ...
+    async def get_blackjack_profile(self, chat_id: int, user_id: int) -> BlackjackProfile: ...
     async def update_blackjack_balance(self, chat_id: int, user_id: int, delta: int, outcome: str) -> int: ...
 
 

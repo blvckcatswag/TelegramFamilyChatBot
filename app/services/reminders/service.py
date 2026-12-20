@@ -4,10 +4,12 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import Protocol
 
+from app.models.content import Reminder
+
 
 class ReminderStore(Protocol):
     async def create_reminder(self, chat_id: int, user_id: int, text: str, run_at: str) -> int | None: ...
-    async def get_active_reminders(self, chat_id: int) -> list[dict]: ...
+    async def get_active_reminders(self, chat_id: int) -> list[Reminder]: ...
     async def delete_reminder(self, reminder_id: int, chat_id: int, actor_id: int) -> bool: ...
 
 
@@ -27,7 +29,7 @@ class ReminderService:
             await self.scheduler.schedule_reminder(reminder_id, chat_id, text, run_at)
         return reminder_id
 
-    async def list_active(self, chat_id: int) -> list[dict]:
+    async def list_active(self, chat_id: int) -> list[Reminder]:
         return await self.store.get_active_reminders(chat_id)
 
     async def delete(self, reminder_id: int, chat_id: int, actor_id: int) -> bool:
