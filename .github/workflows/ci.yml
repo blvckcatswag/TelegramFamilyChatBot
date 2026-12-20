@@ -44,3 +44,10 @@ jobs:
           OPENWEATHER_API_KEY: "test"
           TEST_POLLING_POSTGRES: "1"
         run: python -m pytest tests/ -q
+
+      - name: Интеграционные тесты PostgreSQL 17
+        timeout-minutes: 5
+        env:
+          BOT_TOKEN: "0:test"
+          TEST_POSTGRES: "1"
+        run: python -m pytest -v tests/test_blackjack_transactions.py tests/test_persistence.py
