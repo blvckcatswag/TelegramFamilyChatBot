@@ -14,7 +14,7 @@ from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db.database import get_db
-from app.services.electricity_alerts import muted_cities, notify, set_muted
+from app.services.electricity_alerts import changes, muted_cities, notify, set_muted
 
 router = Router(name="electricity")
 KYIV = ZoneInfo("Europe/Kyiv")
@@ -120,6 +120,17 @@ async def schedule(session, operator, line, now):
     return "⚪ График недоступен", None
 
 
+async def okhtyrka(session, line, now):
+    from app.services.sumy import sumy_schedule
+    try:
+        data = await sumy_schedule(session, line, now)
+        if data:
+            return describe(data, now), data
+    except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
+        logger.warning("Failed to read Sumy queue %s", line)
+    return "⚪ График недоступен", None
+
+
 async def save(chat, user, city, line):
     db = await get_db()
     # Telegram user IDs are positive. Row 0 holds the group's last explicit Poltava choice.
@@ -174,20 +185,22 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
             live = isinstance(summary, dict) and summary.get("demo") is False
         except (aiohttp.ClientError, TimeoutError, ValueError):
             live = False
-        if live:
-            async def lookup(op, line):
-                if not line:
-                    return ""
-                if (op, line) not in cache:
-                    cache[op, line] = await schedule(session, op, line, now)
-                return cache[op, line][0]
+        async def lookup(op, line):
+            if not line:
+                return ""
+            if (op, line) not in cache:
+                result = ("⚪ Нет подтверждённых данных", None)
+                if live:
+                    result = await schedule(session, op, line, now)
+                if op == "sumyoblenergo" and result[0].startswith("⚪"):
+                    result = await okhtyrka(session, line, now)
+                cache[op, line] = result
+            return cache[op, line][0]
 
-            results = await asyncio.gather(*(
-                lookup(op, choices.get(key, default))
-                for key, (_, op, default) in CITIES.items()
-            ))
-        else:
-            results = ["⚪ Нет подтверждённых данных"] * len(CITIES)
+        results = await asyncio.gather(*(
+            lookup(op, choices.get(key, default))
+            for key, (_, op, default) in CITIES.items()
+        ))
     if compact:
         lines = ["⚡ <b>Свет по графику</b> · /bot_svet"]
         for (key, (city, _, default)), result in zip(CITIES.items(), results):
@@ -217,14 +230,14 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
         icon = "🔔" if enabled else "🔕"
         kb.button(text=f"{icon} {city}", callback_data=f"sv:alert:{key}:{int(enabled)}")
         data = cache.get((op, line), (None, None))[1]
-        if candidates is not None and data and live:
+        if candidates is not None and data:
             candidates.append((key, city, line, data))
-    rows.append("🔔 За 30 мин до отключения · нажмите, чтобы изменить для всего чата.")
+    rows.append("🔔 Изменения графика и за 30 мин до отключения · нажмите, чтобы изменить для всего чата.")
     kb.button(text="🔄 Обновить", callback_data="sv:refresh")
     kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
     kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
     kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
-    rows.append("SvitloPulse · проверка каждые 15 мин. Возможны отклонения.\n"
+    rows.append("SvitloPulse и Коли буде · проверка каждые 15 мин. Возможны отклонения.\n"
                 "Выберите город для смены линии. Для Полтавы ваш выбор виден чату и используется, если своей линии нет.")
     return "\n\n".join(rows), kb.adjust(3, 3, 1, 1, 2).as_markup()
 
@@ -248,7 +261,7 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
         # Explicit requests must be visible at the bottom of a busy chat.
         previous = card["message_id"] if card else None
         target = None if message is not None else (previous or source_id)
-        candidates = [] if user is None else None
+        candidates = []
         text, markup = await render(chat, owner, {} if cache is None else cache,
                                     candidates=candidates)
         if target:
@@ -262,7 +275,7 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
                     return
                 elif "message is not modified" not in reason:
                     raise
-        if candidates:
+        if candidates and user is None:
             await notify(bot, chat, candidates, datetime.now(KYIV))
         if not target:
             sent = await message.answer(text, reply_markup=markup)
@@ -273,6 +286,9 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
                    ON CONFLICT(chat_id) DO UPDATE SET user_id=excluded.user_id,
                    message_id=excluded.message_id""", chat, owner, target,
             )
+            # Seed the first view without consuming a change before cron can announce it.
+            for key, _, line, data in candidates:
+                await changes(chat, key, line, data, datetime.now(KYIV), seed=True)
         if message is not None and previous and previous != target:
             try:
                 await bot.edit_message_reply_markup(chat_id=chat, message_id=previous,
@@ -289,6 +305,7 @@ async def refresh_cards():
     from app.scheduler.jobs import get_bot
 
     db = await get_db()
+    await db.execute("DELETE FROM ElectricityPlan WHERE day < $1", datetime.now(KYIV).date().isoformat())
     await db.execute("DELETE FROM ElectricityAlert WHERE starts < $1",
                      int(datetime.now(KYIV).timestamp()) - 86400)
     cache = {}

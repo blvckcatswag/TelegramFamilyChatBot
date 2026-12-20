@@ -37,6 +37,7 @@ async def test_selection(monkeypatch):
         message = MagicMock(answer=AsyncMock())
         message.chat.id = 1
         message.answer.return_value.message_id = 123
+        monkeypatch.setattr(power, "okhtyrka", AsyncMock(return_value=("⚪ Нет данных", None)))
         monkeypatch.setattr(power, "fetch", AsyncMock(return_value={"demo": True}))
         await power.show(message, 2)
         text = message.answer.await_args.args[0]
@@ -112,10 +113,11 @@ async def test_outage_alerts(monkeypatch):
         assert "Ахтырка" not in text and "Полтава" not in text
         slot["end"] = "2026-12-18T03:00:00+02:00"
         await power.refresh_cards()
-        bot.send_message.assert_awaited_once()
+        assert bot.send_message.await_count == 2
+        assert "ОБНОВЛЕНИЕ ГРАФИКА" in bot.send_message.await_args.args[1]
         await set_muted(1, "ok", False)
         await power.refresh_cards()
-        assert bot.send_message.await_count == 2
+        assert bot.send_message.await_count == 3
         assert "Ахтырка" in bot.send_message.await_args.args[1]
         assert "Одесса" not in bot.send_message.await_args.args[1]
     finally:
