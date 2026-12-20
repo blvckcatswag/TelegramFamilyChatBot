@@ -117,7 +117,7 @@ class Database:
             return cursor.lastrowid
 
     @asynccontextmanager
-    async def owner_transaction(self):
+    async def transaction(self):
         if self._is_postgres:
             async with self._pg_pool.acquire() as conn, conn.transaction():
                 yield conn

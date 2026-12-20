@@ -79,7 +79,7 @@ async def assign_owner(chat_id: int, target_id: int, *, actor_id: int | None = N
         await conn.execute("UPDATE Chat SET owner_user_id=$2 WHERE chat_id=$1", chat_id, target_id)
         return True
 
-    async with db.owner_transaction() as conn:
+    async with db.transaction() as conn:
         return await apply(conn)
 
 
