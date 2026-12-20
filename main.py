@@ -4,6 +4,7 @@ import os
 import sys
 import logging
 from aiogram import Bot, Dispatcher
+from aiogram.exceptions import TelegramRetryAfter
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
@@ -59,13 +60,31 @@ def sanitize_event(event, hint):
                                          "platform", "release") if key in event}
     errors = []
     for exc in event.get("exception", {}).get("values", []):
-        frames = [{k: frame[k] for k in ("module", "function", "lineno") if k in frame}
-                  for frame in exc.get("stacktrace", {}).get("frames", [])]
+        frames = []
+        for frame in exc.get("stacktrace", {}).get("frames", []):
+            location = {k: frame[k] for k in ("module", "function", "lineno") if k in frame}
+            module = location.get("module") or ""
+            if module.startswith("app.") or module in ("main", "__main__"):
+                location["in_app"] = True
+                location["filename"] = module.replace(".", "/") + ".py"
+                clean["culprit"] = f"{module}.{location.get('function', '?')}"
+            frames.append(location)
         errors.append({"type": exc.get("type", "Error"), "stacktrace": {"frames": frames}})
     if errors:
         clean["exception"] = {"values": errors}
+        info = hint.get("exc_info")
+        if info and isinstance(info[1], TelegramRetryAfter):
+            error = info[1]
+            clean["tags"] = {"telegram.method": type(error.method).__name__}
+            clean["extra"] = {"retry_after_seconds": int(error.retry_after)}
     else:
-        clean["message"] = "Bot error"
+        record = hint.get("log_record")
+        if isinstance(record, logging.LogRecord) and record.name.startswith("app."):
+            source = f"{record.name}.{record.funcName}:{record.lineno}"
+            clean["message"] = f"Ошибка в {source}"
+            clean["fingerprint"] = ["bot-log", source]
+        else:
+            clean["message"] = "Bot error"
     return clean
 
 

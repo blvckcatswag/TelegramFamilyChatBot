@@ -55,11 +55,15 @@ async def test_open_retries_edit_only(game):
     CallbackQuery.answer.assert_awaited_once()
 
 
-async def test_limit_does_not_leave_phantom_session(game):
+async def test_limit_does_not_leave_phantom_session(game, monkeypatch):
+    reports = []
+    monkeypatch.setattr(handlers.sentry_sdk, "capture_exception",
+                        lambda exc, level: reports.append((exc.retry_after, level)))
     Message.edit_text.side_effect = limited()
     await handlers.cmd_blackjack(click("game:blackjack"), game)
     assert Message.edit_text.await_count == 3
     assert handlers.sleep.await_count == 2
+    assert reports == [(3, "warning")]
     assert not game.sessions
     assert game.reserve(KEY, 42)
 
