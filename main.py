@@ -24,7 +24,7 @@ from app.services.games.home import router as home_router
 from app.services.reminders.handler import router as reminders_router
 from app.services.reminders.service import ReminderService
 from app.db.repositories import reminders as reminder_store
-from app.scheduler import jobs
+from app.scheduler.timers import Timers
 from app.services.electricity import router as electricity_router
 from app.services.weather.handler import router as weather_router
 from app.services.quotes.handler import router as quotes_router
@@ -37,7 +37,7 @@ from app.services.feedback.handler import router as feedback_router
 from app.services.feedback.export import router as feedback_export_router
 from app.services.donate.handler import router as donate_router
 from app.bot.handlers.reply_keyboards import router as reply_kb_router
-from app.scheduler.jobs import get_scheduler, set_bot, setup_cron_jobs, restore_reminders, restore_active_roulettes
+from app.scheduler.runtime import create_scheduler, start_scheduler
 
 setup_logging()
 logger = logging.getLogger(__name__)
@@ -139,7 +139,12 @@ async def main():
 
 
 async def run_bot(bot: Bot):
-    dp = Dispatcher(storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, jobs))
+    scheduler = create_scheduler(cfg.DATABASE_URL)
+    timers = Timers(scheduler)
+    dp = Dispatcher(
+        storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, timers),
+        roulette_timers=timers,
+    )
 
     # Register middleware
     limiter = RateLimitMiddleware()
@@ -191,20 +196,13 @@ async def run_bot(bot: Bot):
     logger.info("Bot commands registered.")
 
     # Setup scheduler
-    set_bot(bot)
-    scheduler = get_scheduler()
-    setup_cron_jobs()
-    await restore_reminders()
-    scheduler.start()
-    await restore_active_roulettes()
-    logger.info("Scheduler started.")
-
-    # Start polling
-    logger.info("Bot is starting...")
     try:
+        await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME)
+        logger.info("Scheduler started.")
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
-        scheduler.shutdown()
+        if scheduler.running:
+            scheduler.shutdown()
         await close_db()
         await bot.session.close()
         logger.info("Bot stopped.")

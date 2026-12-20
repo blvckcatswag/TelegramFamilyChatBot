@@ -301,8 +301,7 @@ async def show(message, user):
     await update_card(message.bot, message.chat.id, user, message=message)
 
 
-async def refresh_cards():
-    from app.scheduler.jobs import get_bot
+async def refresh_cards(bot):
 
     db = await get_db()
     await db.execute("DELETE FROM ElectricityPlan WHERE day < $1", datetime.now(KYIV).date().isoformat())
@@ -311,7 +310,7 @@ async def refresh_cards():
     cache = {}
     for row in await db.fetch("SELECT chat_id FROM ElectricityCard"):
         try:
-            await update_card(get_bot(), row["chat_id"], cache=cache)
+            await update_card(bot, row["chat_id"], cache=cache)
         except Exception:
             logger.exception("Electricity refresh failed for chat %s", row["chat_id"])
 

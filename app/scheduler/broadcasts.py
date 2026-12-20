@@ -1,0 +1,159 @@
+import asyncio
+import logging
+from datetime import timedelta
+
+from aiogram import Bot
+from aiogram.exceptions import TelegramForbiddenError
+
+from app.utils.helpers import now_kyiv
+
+from app.db.repositories import birthdays as birthdays_repo
+from app.db.repositories import cactus as cactus_repo
+from app.db.repositories import cat as cat_repo
+from app.db.repositories import chats as chats_repo
+from app.db.repositories import duels as duels_repo
+from app.db.repositories import quotes as quotes_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import weather as weather_repo
+
+logger = logging.getLogger(__name__)
+
+
+async def broadcast_weather(bot: Bot):
+    from app.services.weather.handler import get_weather_for_chat
+    from app.services.electricity import morning_summary
+
+    power_cache = {}
+    chats = await chats_repo.get_all_active_chats()
+    for chat in chats:
+        chat_id = chat["chat_id"]
+        try:
+            settings = await settings_repo.get_settings(chat_id)
+            if not settings.get("weather_enabled"):
+                continue
+
+            cities = await weather_repo.get_weather_cities(chat_id)
+            if not cities:
+                continue
+
+            # Timeout per chat: 30 sec max (even with 5 cities × 10 sec each)
+            text = await asyncio.wait_for(get_weather_for_chat(chat_id), timeout=30)
+            try:
+                summary = await asyncio.wait_for(morning_summary(chat_id, power_cache), timeout=10)
+                if len(text) + len(summary) < 4000:
+                    text += "\n\n" + summary
+            except Exception:
+                logger.exception("Morning electricity summary unavailable for %s", chat_id)
+            await bot.send_message(chat_id, f"🌅 <b>Доброе утро!</b>\n\n{text}", parse_mode="HTML")
+        except TelegramForbiddenError:
+            await chats_repo.set_chat_active(chat_id, False)
+        except asyncio.TimeoutError:
+            logger.warning("Weather broadcast timed out for chat %s", chat_id)
+        except Exception as e:
+            logger.error("Weather broadcast failed for %s: %s", chat_id, e)
+
+
+async def check_birthdays(bot: Bot):
+    today = now_kyiv().date()
+    tomorrow = today + timedelta(days=1)
+    today_str = f"{today.month:02d}-{today.day:02d}"
+    tomorrow_str = f"{tomorrow.month:02d}-{tomorrow.day:02d}"
+
+    birthdays = await birthdays_repo.get_all_birthdays()
+
+    for b in birthdays:
+        chat_id = b["chat_id"]
+        settings = await settings_repo.get_settings(chat_id)
+        if not settings.get("birthdays_enabled"):
+            continue
+
+        if b["date"] == today_str and b.get("notified_year") != today.year:
+            try:
+                await bot.send_message(
+                    chat_id,
+                    f"🎂🎉 <b>С днём рождения, {b['name']}!</b>\n\n"
+                    f"🥳 Поздравляем с праздником!",
+                    parse_mode="HTML",
+                )
+                await birthdays_repo.update_birthday_notified(b["id"], today.year)
+            except Exception as e:
+                logger.error(f"Birthday notification failed: {e}")
+
+        elif b["date"] == tomorrow_str:
+            try:
+                await bot.send_message(
+                    chat_id,
+                    f"🔔 <b>Завтра день рождения у {b['name']}!</b>\n"
+                    f"Не забудьте поздравить! 🎁",
+                    parse_mode="HTML",
+                )
+            except Exception as e:
+                logger.error(f"Birthday reminder failed: {e}")
+
+
+async def monthly_awards_job(bot: Bot):
+    from app.services.awards.handler import publish_monthly_awards
+    chats = await chats_repo.get_all_active_chats()
+    for chat in chats:
+        try:
+            await publish_monthly_awards(bot, chat["chat_id"])
+        except TelegramForbiddenError:
+            await chats_repo.set_chat_active(chat["chat_id"], False)
+        except Exception as e:
+            logger.error(f"Monthly awards failed for {chat['chat_id']}: {e}")
+
+
+async def quote_of_the_day(bot: Bot):
+    chats = await chats_repo.get_all_active_chats()
+    for chat in chats:
+        chat_id = chat["chat_id"]
+        settings = await settings_repo.get_settings(chat_id)
+        if not settings.get("quotes_enabled"):
+            continue
+
+        quote = await quotes_repo.get_random_quote(chat_id)
+        if not quote:
+            continue
+
+        author = quote.get("first_name") or quote.get("username") or "Неизвестный"
+        try:
+            await bot.send_message(
+                chat_id,
+                f"🌅 <b>Цитата дня</b>\n\n"
+                f"<i>«{quote['text']}»</i>\n— {author}",
+                parse_mode="HTML",
+            )
+        except Exception:
+            logger.exception("Daily quote delivery failed")
+
+
+async def weekly_stats_job(bot: Bot):
+    def fmt_list(items, val_key, unit):
+        if not items:
+            return "  — пока никого"
+        lines = []
+        for i, row in enumerate(items, 1):
+            name = row.get("first_name") or row.get("username") or "?"
+            val = row.get(val_key, 0)
+            lines.append(f"  {i}. {name} — {val} {unit}")
+        return "\n".join(lines)
+
+    chats = await chats_repo.get_all_active_chats()
+    for chat in chats:
+        chat_id = chat["chat_id"]
+        try:
+            cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
+            cat_top = await cat_repo.get_cat_top(chat_id, 5)
+            duel_top = await duels_repo.get_duel_top(chat_id, 5)
+
+            text = (
+                "📊 <b>Итоги недели</b>\n\n"
+                f"<b>🌵 Кактус:</b>\n{fmt_list(cactus_top, 'height_cm', 'см')}\n\n"
+                f"<b>🐈 Кот:</b>\n{fmt_list(cat_top, 'mood_score', 'очков')}\n\n"
+                f"<b>⚔️ Дуэли:</b>\n{fmt_list(duel_top, 'wins', 'побед')}"
+            )
+            await bot.send_message(chat_id, text, parse_mode="HTML")
+        except TelegramForbiddenError:
+            await chats_repo.set_chat_active(chat_id, False)
+        except Exception as e:
+            logger.error(f"Weekly stats failed for {chat_id}: {e}")

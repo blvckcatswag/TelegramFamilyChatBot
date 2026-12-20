@@ -58,8 +58,7 @@ async def test_selection(monkeypatch):
             chat_id=1, message_id=123, reply_markup=None)
         await power.update_card(bot, 1, 2, source_id=456)
         assert bot.edit_message_text.await_args.kwargs["message_id"] == 456
-        monkeypatch.setattr("app.scheduler.jobs.get_bot", lambda: bot)
-        await power.refresh_cards()
+        await power.refresh_cards(bot)
         assert bot.edit_message_text.await_count == 2
         assert bot.edit_message_text.await_args.kwargs["message_id"] == 456
         bot.send_message.assert_not_called()
@@ -67,7 +66,7 @@ async def test_selection(monkeypatch):
         from aiogram.exceptions import TelegramBadRequest
         bot.edit_message_text.side_effect = TelegramBadRequest(
             method=MagicMock(), message="message to edit not found")
-        await power.refresh_cards()
+        await power.refresh_cards(bot)
         assert await db.fetchval("SELECT COUNT(*) FROM ElectricityCard") == 0
         bot.send_message.assert_not_called()
     finally:
@@ -101,22 +100,21 @@ async def test_outage_alerts(monkeypatch):
     monkeypatch.setattr(power, "datetime", MagicMock(now=lambda tz: now,
                                                      fromisoformat=datetime.fromisoformat))
     monkeypatch.setattr(power, "fetch", fetch)
-    monkeypatch.setattr("app.scheduler.jobs.get_bot", lambda: bot)
     await init_db("sqlite:///:memory:")
     try:
         db = await get_db()
         await db.execute("INSERT INTO ElectricityCard VALUES (1,2,3)")
         await set_muted(1, "ok", True)
-        await power.refresh_cards()
+        await power.refresh_cards(bot)
         text = bot.send_message.await_args.args[1]
         assert "Одесса · 3.1" in text and "30 мин" in text
         assert "Ахтырка" not in text and "Полтава" not in text
         slot["end"] = "2026-12-18T03:00:00+02:00"
-        await power.refresh_cards()
+        await power.refresh_cards(bot)
         assert bot.send_message.await_count == 2
         assert "ОБНОВЛЕНИЕ ГРАФИКА" in bot.send_message.await_args.args[1]
         await set_muted(1, "ok", False)
-        await power.refresh_cards()
+        await power.refresh_cards(bot)
         assert bot.send_message.await_count == 3
         assert "Ахтырка" in bot.send_message.await_args.args[1]
         assert "Одесса" not in bot.send_message.await_args.args[1]

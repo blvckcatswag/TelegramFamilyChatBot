@@ -7,7 +7,7 @@ from aiogram.exceptions import TelegramForbiddenError
 from aiogram.methods import SendMessage
 
 from app.db import database, repositories as repo
-from app.scheduler import jobs
+from app.scheduler import broadcasts
 from app.services.awards import handler as awards
 from app.utils.helpers import KYIV_TZ
 
@@ -34,7 +34,6 @@ async def test_postgres_award_bounds(monkeypatch, month):
 
 async def test_weekly_forbidden_skips_only_removed_chat(monkeypatch):
     bot = AsyncMock()
-    monkeypatch.setattr(jobs, "_bot", bot)
     monkeypatch.setattr(repo.chats, "get_all_active_chats", AsyncMock(
         return_value=[{"chat_id": -1}, {"chat_id": -2}]))
     for module, name in [
@@ -47,7 +46,7 @@ async def test_weekly_forbidden_skips_only_removed_chat(monkeypatch):
     bot.send_message.side_effect = [
         TelegramForbiddenError(method=SendMessage(chat_id=-1, text="stats"),
                                message="bot was kicked"), None]
-    await jobs.weekly_stats_job()
+    await broadcasts.weekly_stats_job(bot)
     repo.chats.set_chat_active.assert_awaited_once_with(-1, False)
     assert [c.args[0] for c in bot.send_message.await_args_list] == [-1, -2]
 

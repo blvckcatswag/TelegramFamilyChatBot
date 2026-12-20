@@ -97,13 +97,11 @@ async def test_feedback_backlog_requires_private_chat(member, monkeypatch):
 
 async def test_denied_delete_preserves_job(member, monkeypatch):
     remove = Mock()
-    monkeypatch.setattr("app.scheduler.jobs.remove_reminder_job", remove)
     delete = AsyncMock(return_value=False)
     monkeypatch.setattr(repo.reminders, "delete_reminder", delete)
     member.message = SimpleNamespace(chat=member.chat)
     member.data = "remind:del:7"
-    from app.scheduler import jobs
-    service = reminders.ReminderService(repo.reminders, jobs)
+    service = reminders.ReminderService(repo.reminders, Mock(remove_reminder_job=remove))
     await reminders.cb_remind_delete(member, service)
     delete.assert_awaited_once_with(7, -10, 200)
     remove.assert_not_called()
