@@ -1,10 +1,23 @@
 import asyncio
+from html import escape
 import logging
 from aiogram.exceptions import TelegramForbiddenError
 from datetime import datetime, date, timedelta
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 
+from app.db.repositories import birthdays as birthdays_repo
+from app.db.repositories import cactus as cactus_repo
+from app.db.repositories import cat as cat_repo
+from app.db.repositories import chats as chats_repo
+from app.db.repositories import duels as duels_repo
+from app.db.repositories import home as home_repo
+from app.db.repositories import messages as messages_repo
+from app.db.repositories import quotes as quotes_repo
+from app.db.repositories import reminders as reminders_repo
+from app.db.repositories import roulette as roulette_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import weather as weather_repo
 from app.config import settings as cfg
 from app.utils.helpers import KYIV_TZ, now_kyiv
 
@@ -42,18 +55,18 @@ def get_bot():
 # ──────────────────── Reminder delivery ────────────────────
 
 async def deliver_reminder(chat_id: int, reminder_id: int, text: str):
-    from app.db import repositories as repo
+
 
     bot = get_bot()
     if not bot:
         return
 
     try:
-        await bot.send_message(chat_id, f"🔔 <b>Напоминание!</b>\n\n{text}", parse_mode="HTML")
+        await bot.send_message(chat_id, f"🔔 <b>Напоминание!</b>\n\n{escape(text)}", parse_mode="HTML")
     except Exception as e:
         logger.error(f"Failed to deliver reminder {reminder_id}: {e}")
 
-    await repo.deactivate_reminder(reminder_id)
+    await reminders_repo.deactivate_reminder(reminder_id)
 
 
 async def schedule_reminder(reminder_id: int, chat_id: int, text: str, run_at: datetime):
@@ -79,7 +92,6 @@ def remove_reminder_job(reminder_id: int):
 # ──────────────────── Weather broadcast ────────────────────
 
 async def broadcast_weather():
-    from app.db import repositories as repo
     from app.services.weather.handler import get_weather_for_chat
     from app.services.electricity import morning_summary
 
@@ -89,15 +101,15 @@ async def broadcast_weather():
     if not bot:
         return
 
-    chats = await repo.get_all_active_chats()
+    chats = await chats_repo.get_all_active_chats()
     for chat in chats:
         chat_id = chat["chat_id"]
         try:
-            settings = await repo.get_settings(chat_id)
+            settings = await settings_repo.get_settings(chat_id)
             if not settings.get("weather_enabled"):
                 continue
 
-            cities = await repo.get_weather_cities(chat_id)
+            cities = await weather_repo.get_weather_cities(chat_id)
             if not cities:
                 continue
 
@@ -111,7 +123,7 @@ async def broadcast_weather():
                 logger.exception("Morning electricity summary unavailable for %s", chat_id)
             await bot.send_message(chat_id, f"🌅 <b>Доброе утро!</b>\n\n{text}", parse_mode="HTML")
         except TelegramForbiddenError:
-            await repo.set_chat_active(chat_id, False)
+            await chats_repo.set_chat_active(chat_id, False)
         except asyncio.TimeoutError:
             logger.warning("Weather broadcast timed out for chat %s", chat_id)
         except Exception as e:
@@ -121,7 +133,7 @@ async def broadcast_weather():
 # ──────────────────── Birthday check ────────────────────
 
 async def check_birthdays():
-    from app.db import repositories as repo
+
 
     bot = get_bot()
     if not bot:
@@ -132,11 +144,11 @@ async def check_birthdays():
     today_str = f"{today.month:02d}-{today.day:02d}"
     tomorrow_str = f"{tomorrow.month:02d}-{tomorrow.day:02d}"
 
-    birthdays = await repo.get_all_birthdays()
+    birthdays = await birthdays_repo.get_all_birthdays()
 
     for b in birthdays:
         chat_id = b["chat_id"]
-        settings = await repo.get_settings(chat_id)
+        settings = await settings_repo.get_settings(chat_id)
         if not settings.get("birthdays_enabled"):
             continue
 
@@ -148,7 +160,7 @@ async def check_birthdays():
                     f"🥳 Поздравляем с праздником!",
                     parse_mode="HTML",
                 )
-                await repo.update_birthday_notified(b["id"], today.year)
+                await birthdays_repo.update_birthday_notified(b["id"], today.year)
             except Exception as e:
                 logger.error(f"Birthday notification failed: {e}")
 
@@ -167,19 +179,18 @@ async def check_birthdays():
 # ──────────────────── Monthly awards ────────────────────
 
 async def monthly_awards_job():
-    from app.db import repositories as repo
     from app.services.awards.handler import publish_monthly_awards
 
     bot = get_bot()
     if not bot:
         return
 
-    chats = await repo.get_all_active_chats()
+    chats = await chats_repo.get_all_active_chats()
     for chat in chats:
         try:
             await publish_monthly_awards(bot, chat["chat_id"])
         except TelegramForbiddenError:
-            await repo.set_chat_active(chat["chat_id"], False)
+            await chats_repo.set_chat_active(chat["chat_id"], False)
         except Exception as e:
             logger.error(f"Monthly awards failed for {chat['chat_id']}: {e}")
 
@@ -187,20 +198,20 @@ async def monthly_awards_job():
 # ──────────────────── Quote of the day ────────────────────
 
 async def quote_of_the_day():
-    from app.db import repositories as repo
+
 
     bot = get_bot()
     if not bot:
         return
 
-    chats = await repo.get_all_active_chats()
+    chats = await chats_repo.get_all_active_chats()
     for chat in chats:
         chat_id = chat["chat_id"]
-        settings = await repo.get_settings(chat_id)
+        settings = await settings_repo.get_settings(chat_id)
         if not settings.get("quotes_enabled"):
             continue
 
-        quote = await repo.get_random_quote(chat_id)
+        quote = await quotes_repo.get_random_quote(chat_id)
         if not quote:
             continue
 
@@ -219,9 +230,9 @@ async def quote_of_the_day():
 # ──────────────────── Restore reminders on startup ────────────────────
 
 async def restore_reminders():
-    from app.db import repositories as repo
 
-    reminders = await repo.get_all_active_reminders()
+
+    reminders = await reminders_repo.get_all_active_reminders()
     restored = 0
 
     for r in reminders:
@@ -242,7 +253,7 @@ async def restore_reminders():
 # ──────────────────── Weekly stats broadcast ────────────────────
 
 async def weekly_stats_job():
-    from app.db import repositories as repo
+
 
     bot = get_bot()
     if not bot:
@@ -258,13 +269,13 @@ async def weekly_stats_job():
             lines.append(f"  {i}. {name} — {val} {unit}")
         return "\n".join(lines)
 
-    chats = await repo.get_all_active_chats()
+    chats = await chats_repo.get_all_active_chats()
     for chat in chats:
         chat_id = chat["chat_id"]
         try:
-            cactus_top = await repo.get_cactus_top(chat_id, 5)
-            cat_top = await repo.get_cat_top(chat_id, 5)
-            duel_top = await repo.get_duel_top(chat_id, 5)
+            cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
+            cat_top = await cat_repo.get_cat_top(chat_id, 5)
+            duel_top = await duels_repo.get_duel_top(chat_id, 5)
 
             text = (
                 "📊 <b>Итоги недели</b>\n\n"
@@ -274,7 +285,7 @@ async def weekly_stats_job():
             )
             await bot.send_message(chat_id, text, parse_mode="HTML")
         except TelegramForbiddenError:
-            await repo.set_chat_active(chat_id, False)
+            await chats_repo.set_chat_active(chat_id, False)
         except Exception as e:
             logger.error(f"Weekly stats failed for {chat_id}: {e}")
 
@@ -282,28 +293,26 @@ async def weekly_stats_job():
 # ──────────────────── Setup all cron jobs ────────────────────
 
 async def cleanup_message_authors():
-    from app.db import repositories as repo
-    deleted = await repo.cleanup_old_message_authors()
+    deleted = await messages_repo.cleanup_old_message_authors()
     logger.info(f"MessageAuthor cleanup: removed {deleted} old records")
 
 
 async def decay_cat_affinity_job():
-    from app.db import repositories as repo
-    count = await repo.decay_cat_affinity()
+    count = await cat_repo.decay_cat_affinity()
     logger.info(f"Cat affinity decay: affected {count} cats")
 
 
 async def home_decay_job():
     """Nightly order decay: -20 to -60 points, runs Tue-Sun."""
-    from app.db import repositories as repo
-    await repo.decay_home_orders(min_decay=20, max_decay=60)
+
+    await home_repo.decay_home_orders(min_decay=20, max_decay=60)
     logger.info("Home order: nightly decay applied")
 
 
 async def home_weekly_reset_job():
     """Monday reset: set all home orders to 20 (weekend mess)."""
-    from app.db import repositories as repo
-    await repo.reset_home_orders(score=20)
+
+    await home_repo.reset_home_orders(score=20)
     logger.info("Home order: weekly reset to 20")
 
 
@@ -363,14 +372,14 @@ def cancel_roulette_job(chat_id: int, kind: str = "collect"):
 
 async def restore_active_roulettes():
     """Restore roulette games after bot restart."""
-    from app.db import repositories as repo
+
     from app.services.games.roulette import handle_collect_timeout, handle_turn_timeout
 
     bot = get_bot()
     if not bot:
         return
 
-    games = await repo.get_all_active_roulettes()
+    games = await roulette_repo.get_all_active_roulettes()
     restored = 0
 
     for game in games:

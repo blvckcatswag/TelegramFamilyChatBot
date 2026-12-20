@@ -6,7 +6,11 @@ from types import SimpleNamespace
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, ChatPermissions
-from app.db import repositories as repo
+
+from app.db.repositories import duels as duels_repo
+from app.db.repositories import mutes as mutes_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import users as users_repo
 from app.config import settings as cfg
 from app.bot.keyboards import duel_accept_kb
 from app.utils.helpers import mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
@@ -33,13 +37,13 @@ async def cmd_duel(message: Message, bot: Bot):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await message.answer("🎮 Игры отключены.")
         return
 
     # Check cooldown (minutes-based)
-    last = await repo.get_last_duel_time(chat_id, user_id)
+    last = await duels_repo.get_last_duel_time(chat_id, user_id)
     if last:
         from datetime import datetime
         last_dt = datetime.fromisoformat(last)
@@ -83,7 +87,7 @@ async def cmd_duel(message: Message, bot: Bot):
                 if username.lower() == bot_info.username.lower():
                     await message.answer("⚔️ Бот не принимает дуэли!")
                     return
-                row = await repo.get_user_by_username(chat_id, username)
+                row = await users_repo.get_user_by_username(chat_id, username)
                 if row:
                     opponent = SimpleNamespace(
                         id=row["user_id"],
@@ -115,7 +119,7 @@ async def cmd_duel(message: Message, bot: Bot):
         await message.answer("⚔️ Бот не принимает дуэли!")
         return
 
-    if opponent and await repo.is_user_muted(chat_id, opponent.id):
+    if opponent and await mutes_repo.is_user_muted(chat_id, opponent.id):
         await message.answer("⚔️ Нельзя вызвать того, кто уже в муте!")
         return
 
@@ -187,7 +191,7 @@ async def cb_duel_accept(callback: CallbackQuery, bot: Bot):
 
     try:
         # Register users
-        await repo.get_or_create_user(
+        await users_repo.get_or_create_user(
             acceptor_id, chat_id, callback.from_user.username, callback.from_user.first_name,
             last_name=callback.from_user.last_name,
             language_code=callback.from_user.language_code,
@@ -198,7 +202,7 @@ async def cb_duel_accept(callback: CallbackQuery, bot: Bot):
         winner_id = random.choice([challenger_id, acceptor_id])
         loser_id = acceptor_id if winner_id == challenger_id else challenger_id
 
-        await repo.create_duel(chat_id, challenger_id, acceptor_id, winner_id, mute_minutes)
+        await duels_repo.create_duel(chat_id, challenger_id, acceptor_id, winner_id, mute_minutes)
 
         # Get names
         winner = await bot.get_chat_member(chat_id, winner_id)
@@ -216,7 +220,7 @@ async def cb_duel_accept(callback: CallbackQuery, bot: Bot):
         if await can_mute_user(bot, chat_id, loser_id):
             try:
                 mute_until = now_kyiv() + timedelta(minutes=mute_minutes)
-                existing_until = await repo.get_active_mute_until(chat_id, loser_id)
+                existing_until = await mutes_repo.get_active_mute_until(chat_id, loser_id)
                 if existing_until and existing_until >= mute_until:
                     result_text += f"ℹ️ Мут не изменён — уже действует более длинный мут."
                 else:
@@ -225,7 +229,7 @@ async def cb_duel_accept(callback: CallbackQuery, bot: Bot):
                         permissions=ChatPermissions(can_send_messages=False),
                         until_date=mute_until,
                     )
-                    await repo.log_mute(chat_id, loser_id, "duel", mute_until.isoformat())
+                    await mutes_repo.log_mute(chat_id, loser_id, "duel", mute_until.isoformat())
                     result_text += f"🔇 Мут на {mute_minutes} мин."
             except Exception:
                 result_text += "ℹ️ Мут не применён (бот не админ)."

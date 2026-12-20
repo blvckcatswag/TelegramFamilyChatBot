@@ -22,6 +22,9 @@ from app.services.games.roulette import router as roulette_router
 from app.services.games.blackjack import router as blackjack_router
 from app.services.games.home import router as home_router
 from app.services.reminders.handler import router as reminders_router
+from app.services.reminders.service import ReminderService
+from app.db.repositories import reminders as reminder_store
+from app.scheduler import jobs
 from app.services.electricity import router as electricity_router
 from app.services.weather.handler import router as weather_router
 from app.services.quotes.handler import router as quotes_router
@@ -136,7 +139,7 @@ async def main():
 
 
 async def run_bot(bot: Bot):
-    dp = Dispatcher(storage=MemoryStorage())
+    dp = Dispatcher(storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, jobs))
 
     # Register middleware
     limiter = RateLimitMiddleware()

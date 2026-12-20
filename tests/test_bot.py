@@ -440,8 +440,8 @@ async def test_roulette_mute_success(setup_chat):
     bot.get_chat_member.return_value = member
     bot.restrict_chat_member.return_value = True
 
-    with patch("app.services.games.roulette.repo.get_active_mute_until", return_value=None), \
-         patch("app.services.games.roulette.repo.log_mute", return_value=None):
+    with patch("app.db.repositories.mutes.get_active_mute_until", return_value=None), \
+         patch("app.db.repositories.mutes.log_mute", return_value=None):
         result = await _apply_mute(bot, CHAT_ID, {"id": USER_ID_1, "name": "Alice"})
 
     assert "мут" in result
@@ -1197,7 +1197,7 @@ async def test_roulette_edit_or_send_fallback():
     sent_msg.message_id = 999
     bot.send_message.return_value = sent_msg
 
-    with patch("app.services.games.roulette.repo.update_active_roulette"):
+    with patch("app.db.repositories.roulette.update_active_roulette"):
         new_msg_id = await _edit_or_send(bot, CHAT_ID, 1, "fallback text")
 
     bot.send_message.assert_awaited_once()

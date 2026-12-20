@@ -19,8 +19,12 @@ from aiogram.types import (
     InlineKeyboardMarkup, Message,
 )
 
+from app.db.repositories import mutes as mutes_repo
+from app.db.repositories import roulette as roulette_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import users as users_repo
 from app.config import settings as cfg
-from app.db import repositories as repo
+
 from app.texts import ROULETTE_SURVIVE, ROULETTE_DEATH
 from app.utils.helpers import now_kyiv, KYIV_TZ
 
@@ -133,7 +137,7 @@ async def _edit_or_send(bot: Bot, chat_id: int, msg_id: int, text: str, kb=None)
         return msg_id
     new_id = await _send_fallback(bot, chat_id, text, kb)
     if new_id:
-        await repo.update_active_roulette(chat_id, msg_id=new_id)
+        await roulette_repo.update_active_roulette(chat_id, msg_id=new_id)
         return new_id
     return msg_id
 
@@ -163,7 +167,7 @@ async def _apply_mute(bot: Bot, chat_id: int, loser: dict) -> str:
 
     try:
         mute_until = now_kyiv() + timedelta(minutes=cfg.ROULETTE_MUTE_MINUTES)
-        existing = await repo.get_active_mute_until(chat_id, loser["id"])
+        existing = await mutes_repo.get_active_mute_until(chat_id, loser["id"])
         if existing and existing >= mute_until:
             return "\nℹ️ Мут не изменён — уже действует более длинный."
 
@@ -172,7 +176,7 @@ async def _apply_mute(bot: Bot, chat_id: int, loser: dict) -> str:
             permissions=ChatPermissions(can_send_messages=False),
             until_date=mute_until,
         )
-        await repo.log_mute(chat_id, loser["id"], "roulette", mute_until.isoformat())
+        await mutes_repo.log_mute(chat_id, loser["id"], "roulette", mute_until.isoformat())
         return f"\n🔇 {loser['name']} в муте на {cfg.ROULETTE_MUTE_MINUTES} мин."
     except Exception:
         return "\nℹ️ Мут не применён (бот не админ?)."
@@ -195,7 +199,7 @@ async def _finish_game(bot: Bot, game: dict):
         if loser_name:
             mute_text = await _apply_mute(bot, chat_id, {"id": loser_id, "name": loser_name})
 
-    await repo.create_roulette(
+    await roulette_repo.create_roulette(
         chat_id,
         json.dumps([p["id"] for p in players]),
         loser_id,
@@ -203,7 +207,7 @@ async def _finish_game(bot: Bot, game: dict):
 
     final = _final_text(game) + mute_text
     await _edit_or_send(bot, chat_id, game["msg_id"], final)
-    await repo.delete_active_roulette(chat_id)
+    await roulette_repo.delete_active_roulette(chat_id)
 
 
 async def _start_playing(bot: Bot, game: dict):
@@ -223,7 +227,7 @@ async def _start_playing(bot: Bot, game: dict):
     game["current_idx"] = 0
     game["results"] = []
 
-    await repo.update_active_roulette(
+    await roulette_repo.update_active_roulette(
         chat_id,
         phase="playing",
         play_order=json.dumps(order),
@@ -251,7 +255,7 @@ async def _show_turn(bot: Bot, game: dict):
 
     if not order:
         game["results"].append("🏁 Все выбыли!")
-        await repo.update_active_roulette(chat_id, results=json.dumps(game["results"]))
+        await roulette_repo.update_active_roulette(chat_id, results=json.dumps(game["results"]))
         await _finish_game(bot, game)
         return
 
@@ -259,7 +263,7 @@ async def _show_turn(bot: Bot, game: dict):
     if idx >= len(order):
         idx = 0
         game["current_idx"] = 0
-        await repo.update_active_roulette(chat_id, current_idx=0)
+        await roulette_repo.update_active_roulette(chat_id, current_idx=0)
 
     msg_id = await _edit_or_send(bot, chat_id, game["msg_id"], _playing_text(game), _shoot_kb(game["msg_id"]))
     if msg_id != game["msg_id"]:
@@ -288,7 +292,7 @@ async def _solo_mode(bot: Bot, game: dict):
     else:
         game["results"] = [random.choice(ROULETTE_SURVIVE).format(name=player["name"])]
 
-    await repo.update_active_roulette(
+    await roulette_repo.update_active_roulette(
         chat_id,
         loser_id=player["id"] if hit else 0,
         results=json.dumps(game["results"]),
@@ -301,7 +305,7 @@ async def _solo_mode(bot: Bot, game: dict):
 
 async def handle_collect_timeout(chat_id: int, bot: Bot):
     """Called by scheduler when collection phase expires."""
-    row = await repo.get_active_roulette(chat_id)
+    row = await roulette_repo.get_active_roulette(chat_id)
     if not row or row["phase"] != "collecting":
         return
 
@@ -311,7 +315,7 @@ async def handle_collect_timeout(chat_id: int, bot: Bot):
     if not players:
         await _edit_or_send(bot, chat_id, game["msg_id"],
                             "🔫 Никто не присоединился. Игра отменена.")
-        await repo.delete_active_roulette(chat_id)
+        await roulette_repo.delete_active_roulette(chat_id)
         return
 
     if len(players) == 1:
@@ -323,7 +327,7 @@ async def handle_collect_timeout(chat_id: int, bot: Bot):
 
 async def handle_turn_timeout(chat_id: int, bot: Bot):
     """Called by scheduler when current player's turn expires."""
-    row = await repo.get_active_roulette(chat_id)
+    row = await roulette_repo.get_active_roulette(chat_id)
     if not row or row["phase"] != "playing":
         return
 
@@ -342,7 +346,7 @@ async def handle_turn_timeout(chat_id: int, bot: Bot):
     order.remove(current)
 
     if not order:
-        await repo.update_active_roulette(
+        await roulette_repo.update_active_roulette(
             chat_id,
             play_order=json.dumps(order),
             results=json.dumps(game["results"]),
@@ -356,7 +360,7 @@ async def handle_turn_timeout(chat_id: int, bot: Bot):
         idx = 0
     game["current_idx"] = idx
 
-    await repo.update_active_roulette(
+    await roulette_repo.update_active_roulette(
         chat_id,
         play_order=json.dumps(order),
         results=json.dumps(game["results"]),
@@ -376,13 +380,13 @@ async def _try_join(bot: Bot, chat_id: int, user_id: int, first_name: str,
     if any(p["id"] == user_id for p in players):
         return "already_in"
 
-    await repo.get_or_create_user(
+    await users_repo.get_or_create_user(
         user_id, chat_id, username, first_name,
         last_name=last_name, language_code=language_code,
         is_premium=is_premium,
     )
     players.append({"id": user_id, "name": first_name})
-    await repo.update_active_roulette(chat_id, players=json.dumps(players))
+    await roulette_repo.update_active_roulette(chat_id, players=json.dumps(players))
 
     msg_id = await _edit_or_send(bot, chat_id, game["msg_id"],
                                  _collecting_text(game), _join_kb(game["msg_id"]))
@@ -400,12 +404,12 @@ async def cmd_roulette(message: Message, bot: Bot):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await message.answer("🎮 Игры отключены.")
         return
 
-    row = await repo.get_active_roulette(chat_id)
+    row = await roulette_repo.get_active_roulette(chat_id)
     if row:
         game = _parse_game(row)
         if game["phase"] == "collecting":
@@ -423,7 +427,7 @@ async def cmd_roulette(message: Message, bot: Bot):
             await message.answer("🔫 Рулетка уже в процессе, подожди следующего раунда.")
         return
 
-    last = await repo.get_last_roulette_time(chat_id, user_id)
+    last = await roulette_repo.get_last_roulette_time(chat_id, user_id)
     remaining = _check_cooldown_sync(last)
     if remaining:
         await message.answer(f"🔫 Кулдаун! Подожди {remaining} мин.")
@@ -435,7 +439,7 @@ async def cmd_roulette(message: Message, bot: Bot):
     sent = await message.answer("🔫 Запускаю...", parse_mode="HTML")
     players = [{"id": user_id, "name": message.from_user.first_name}]
 
-    await repo.create_active_roulette(chat_id, sent.message_id, json.dumps(players))
+    await roulette_repo.create_active_roulette(chat_id, sent.message_id, json.dumps(players))
 
     game = {
         "chat_id": chat_id, "msg_id": sent.message_id,
@@ -452,7 +456,7 @@ async def cb_join(callback: CallbackQuery, bot: Bot):
     chat_id = callback.message.chat.id
     cb_msg_id = int(callback.data.split(":")[2])
 
-    row = await repo.get_active_roulette(chat_id)
+    row = await roulette_repo.get_active_roulette(chat_id)
     if not row or row["phase"] != "collecting":
         await callback.answer("🔫 Игра уже завершена.", show_alert=True)
         return
@@ -487,7 +491,7 @@ async def cb_shoot(callback: CallbackQuery, bot: Bot):
     chat_id = callback.message.chat.id
     cb_msg_id = int(callback.data.split(":")[2])
 
-    row = await repo.get_active_roulette(chat_id)
+    row = await roulette_repo.get_active_roulette(chat_id)
     if not row or row["phase"] != "playing":
         await callback.answer("🔫 Игра не найдена.", show_alert=True)
         return
@@ -518,7 +522,7 @@ async def cb_shoot(callback: CallbackQuery, bot: Bot):
         if hit:
             game["loser_id"] = current["id"]
             game["results"].append(ROULETTE_DEATH.format(name=current["name"]))
-            await repo.update_active_roulette(
+            await roulette_repo.update_active_roulette(
                 chat_id,
                 shot_count=game["shot_count"],
                 loser_id=current["id"],
@@ -532,7 +536,7 @@ async def cb_shoot(callback: CallbackQuery, bot: Bot):
             game["current_idx"] += 1
             if game["current_idx"] >= len(game["play_order"]):
                 game["current_idx"] = 0
-            await repo.update_active_roulette(
+            await roulette_repo.update_active_roulette(
                 chat_id,
                 shot_count=game["shot_count"],
                 current_idx=game["current_idx"],
@@ -541,7 +545,7 @@ async def cb_shoot(callback: CallbackQuery, bot: Bot):
             await _show_turn(bot, game)
     except Exception as e:
         logger.error("Error in roulette shoot chat=%s: %s", chat_id, e)
-        await repo.delete_active_roulette(chat_id)
+        await roulette_repo.delete_active_roulette(chat_id)
 
 
 @router.callback_query(F.data == "game:roulette")
@@ -549,7 +553,7 @@ async def cb_roulette_info(callback: CallbackQuery, bot: Bot):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    row = await repo.get_active_roulette(chat_id)
+    row = await roulette_repo.get_active_roulette(chat_id)
 
     if row:
         game = _parse_game(row)

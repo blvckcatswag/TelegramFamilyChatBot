@@ -9,8 +9,9 @@ from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
+from app.db.repositories import feedback as feedback_repo
 from app.config import settings as cfg
-from app.db import repositories as repo
+
 from app.utils.reply_keyboards import kb_start
 
 router = Router()
@@ -150,7 +151,7 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
     # Сохраняем в БД
     text_to_save = message.text or message.caption or None
     try:
-        await repo.create_feedback(user.id, chat.id, user.username, category, text_to_save)
+        await feedback_repo.create_feedback(user.id, chat.id, user.username, category, text_to_save)
     except Exception:
         logger.exception("Не удалось сохранить фидбек в БД")
 
@@ -235,7 +236,7 @@ async def process_superadmin_reply(message: Message, state: FSMContext) -> None:
 # ── Беклог (только суперадмин) ──────────────────────────────────────
 
 async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
-    total = await repo.count_open_feedback()
+    total = await feedback_repo.count_open_feedback()
     if total == 0:
         text = "✅ Беклог пуст — открытых обращений нет."
         if isinstance(target, CallbackQuery):
@@ -244,7 +245,7 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
             await target.answer(text)
         return
 
-    items = await repo.get_open_feedback(limit=PAGE_SIZE, offset=page * PAGE_SIZE)
+    items = await feedback_repo.get_open_feedback(limit=PAGE_SIZE, offset=page * PAGE_SIZE)
     kb = _backlog_kb(items, page, total)
     text = f"📋 <b>Беклог</b> — открытых: {total}"
 
@@ -284,7 +285,7 @@ async def cb_backlog_close(callback: CallbackQuery) -> None:
         await callback.answer()
         return
     feedback_id = int(callback.data.split(":")[2])
-    await repo.close_feedback(feedback_id)
+    await feedback_repo.close_feedback(feedback_id)
     await callback.answer("✅ Закрыто")
     # Обновляем список с той же страницы
     await _show_backlog(callback, page=0)
