@@ -8,7 +8,8 @@ from aiogram.methods import SendMessage
 
 from app.db import database, repositories as repo
 from app.scheduler import broadcasts
-from app.services.awards import handler as awards
+from app.models.awards import Month
+from app.services.awards.service import AwardsService
 from app.utils.helpers import KYIV_TZ
 
 pytestmark = pytest.mark.asyncio
@@ -18,14 +19,8 @@ pytestmark = pytest.mark.asyncio
 async def test_postgres_award_bounds(monkeypatch, month):
     db = Mock(is_postgres=True, fetch=AsyncMock(return_value=[]))
     monkeypatch.setattr(database, "get_db", AsyncMock(return_value=db))
-    for module, name in [
-        (repo.reactions, "get_clown_reactions_top"),
-        (repo.reactions, "get_reactions_received_top"),
-        (repo.translator, "get_translator_top"),
-    ]:
-        monkeypatch.setattr(module, name, AsyncMock(return_value=[]))
-    await awards.calculate_monthly_awards(-1, 2026, month)
-    windows = [c.args[1:] for c in db.fetch.await_args_list if "created_at" in c.args[0]]
+    await AwardsService().preview(-1, Month(2026, month))
+    windows = [c.args[1:4] for c in db.fetch.await_args_list if "created_at" in c.args[0]]
     end = (2026, 12) if month == 11 else (2027, 1)
     assert windows == [(-1, datetime(2026, month, 1, tzinfo=KYIV_TZ),
                          datetime(*end, 1, tzinfo=KYIV_TZ))] * 2

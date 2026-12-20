@@ -42,6 +42,9 @@ class RegisterMiddleware(BaseMiddleware):
             if await chats_repo.is_chat_banned(chat_id):
                 return
 
+            if getattr(data.get("handler"), "flags", {}).get("read_only"):
+                return await handler(event, data)
+
             await chats_repo.get_or_create_chat(chat_id, chat_title)
             await users_repo.get_or_create_user(
                 user.id, chat_id, user.username, user.first_name,

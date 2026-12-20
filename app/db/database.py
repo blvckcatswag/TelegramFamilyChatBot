@@ -223,6 +223,22 @@ async def init_db(url: str | None = None) -> None:
     else:
         await _init_sqlite(_db)
 
+    await _db.execute_script("""
+    CREATE TABLE IF NOT EXISTS GameMonth (
+        chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, period TEXT NOT NULL,
+        kind TEXT NOT NULL, points BIGINT NOT NULL,
+        PRIMARY KEY (chat_id, user_id, period, kind)
+    );
+    CREATE INDEX IF NOT EXISTS game_month_period ON GameMonth(chat_id, period);
+    CREATE TABLE IF NOT EXISTS AwardPeriod (
+        chat_id BIGINT NOT NULL, period TEXT NOT NULL,
+        pending INTEGER NOT NULL DEFAULT 0, lease_until BIGINT NOT NULL DEFAULT 0,
+        PRIMARY KEY (chat_id, period)
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS monthly_award_once
+        ON MonthlyAward(chat_id, year, month, award_type);
+    """)
+
 
 async def _run_migrations(db: Database):
     """Add columns to existing tables (safe to run multiple times)."""

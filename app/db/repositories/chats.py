@@ -92,7 +92,7 @@ async def migrate_chat(old_chat_id: int, new_chat_id: int) -> None:
         '"User"', "WeatherCity", "Reminder", "Birthday",
         "GameCactus", "GameCat", "Duel", "Roulette", "RouletteActiveGame",
         "TranslatorLog", "MuteLog", "MessageAuthor",
-        "MessageReaction", "MonthlyAward", "Feedback",
+        "MessageReaction", "MonthlyAward", "AwardPeriod", "GameMonth", "Feedback",
     ]
     # Старые базы сохраняют архив цитат с внешним ключом на Chat.
     if await db.fetchval(
