@@ -1,6 +1,7 @@
 import asyncio
 from functools import partial
-from contextlib import asynccontextmanager
+import os
+import sys
 import logging
 from aiogram import Bot, Dispatcher
 from aiogram.enums import ParseMode
@@ -12,6 +13,7 @@ import sentry_sdk
 from app.config.logging_config import setup_logging
 from app.config import settings as cfg
 from app.config.settings import BOT_TOKEN
+from app.polling import PollingLockLost, polling_lock
 from app.db.database import init_db, close_db
 from app.db.repositories import users
 from app.services.access import AccessPolicy
@@ -110,41 +112,23 @@ BOT_COMMANDS = [
 ]
 
 
-@asynccontextmanager
-async def polling_lock(database_url: str, bot_id: int):
-    """Serialize overlapping deployments on a dedicated PostgreSQL session."""
-    if not database_url.startswith(("postgresql://", "postgres://")):
-        yield
-        return
-
-    import asyncpg
-    conn = await asyncpg.connect(database_url)
-    task = asyncio.current_task()
-
-    def lost_lock(_conn):
-        logger.error("Polling lock connection lost, stopping worker")
-        task.cancel()
-
-    try:
-        logger.info("Waiting for exclusive polling lock")
-        await conn.execute("SELECT pg_advisory_lock($1::bigint)", bot_id)
-        conn.add_termination_listener(lost_lock)
-        try:
-            yield
-        finally:
-            conn.remove_termination_listener(lost_lock)
-    finally:
-        await conn.close(timeout=5)
-
-
 async def main():
     if not BOT_TOKEN:
         logger.error("BOT_TOKEN is not set! Check your .env file.")
         return
 
     bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
-    async with polling_lock(cfg.DATABASE_URL, bot.id):
-        await run_bot(bot)
+    try:
+        async with polling_lock(cfg.DATABASE_URL, bot.id):
+            try:
+                await init_db()
+                logger.info("Database initialized.")
+                await run_bot(bot)
+            finally:
+                await close_db()
+    finally:
+        await bot.session.close()
+        logger.info("Bot stopped.")
 
 
 async def run_bot(bot: Bot):
@@ -193,10 +177,6 @@ async def run_bot(bot: Bot):
     # Translator must be last — it catches all text messages
     dp.include_router(translator_router)
 
-    # Init database
-    await init_db()
-    logger.info("Database initialized.")
-
     # Register bot commands for input bar menu
     await bot.set_my_commands(BOT_COMMANDS)
     await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeAllGroupChats())
@@ -212,16 +192,41 @@ async def run_bot(bot: Bot):
     try:
         await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME, roulette)
         logger.info("Scheduler started.")
-        await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
+        await poll_until_stopped(dp, bot)
     finally:
         await duels.close()
         await blackjack.close()
         if scheduler.running:
             scheduler.shutdown()
-        await close_db()
-        await bot.session.close()
-        logger.info("Bot stopped.")
+
+
+async def poll_until_stopped(dp: Dispatcher, bot: Bot):
+    # Let aiogram stop its own getUpdates task before closing the pool.
+    polling = asyncio.create_task(dp.start_polling(
+        bot, allowed_updates=dp.resolve_used_update_types(), close_bot_session=False,
+    ))
+    try:
+        await asyncio.shield(polling)
+    except asyncio.CancelledError:
+        if not polling.done():
+            try:
+                await dp.stop_polling()
+            except RuntimeError:
+                # Cancelled before the dispatcher started.
+                polling.cancel()
+            await asyncio.gather(polling, return_exceptions=True)
+        raise
+
+
+def run():
+    try:
+        asyncio.run(main())
+    except PollingLockLost:
+        # asyncio.run has drained polling tasks. Rebuild routers, timers and the
+        # database pool in a clean interpreter, without depending on Railway.
+        logger.warning("Restarting after loss of the PostgreSQL polling lock")
+        os.execv(sys.executable, [sys.executable, *sys.argv])
 
 
 if __name__ == "__main__":
-    asyncio.run(main())
+    run()

@@ -1,3 +1,7 @@
+# Project context
+
+Read PLAN.md for the current task, incident notes and backlog when resuming work. Check Git for the latest status.
+
 # Git workflow
 
 - Before making changes for a new task, check the working tree and run `git fetch origin main`. Preserve unrelated work.
