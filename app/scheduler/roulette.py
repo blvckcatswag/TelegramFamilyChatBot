@@ -1,43 +1,39 @@
-import logging
-from datetime import datetime
+"""Restore roulette timers before accepting new updates."""
+from datetime import datetime, timezone
+from math import ceil
 
-from aiogram import Bot
-
-from app.services.games.roulette import RouletteTimers
-from app.utils.helpers import KYIV_TZ, now_kyiv
-
-from app.db.repositories import roulette as roulette_repo
-
-logger = logging.getLogger(__name__)
+from app.db.repositories import roulette as repo
+from app.services.games.roulette.engine import _parse_game
+from app.services.games.roulette.service import COLLECT_TIMEOUT, TURN_TIMEOUT, RouletteService, timer_token
+from app.utils.helpers import now_kyiv
 
 
-async def restore_active_roulettes(bot: Bot, timers: RouletteTimers):
-    """Restore roulette games after bot restart."""
-
-    from app.services.games.roulette import COLLECT_TIMEOUT, handle_collect_timeout, handle_turn_timeout
-    games = await roulette_repo.get_all_active_roulettes()
-    restored = 0
-
-    for game in games:
-        chat_id = game["chat_id"]
-        phase = game["phase"]
-
-        if phase == "collecting":
-            created = game["created_at"]
+async def restore_active_roulettes(
+    roulette: RouletteService, turns: dict[int, tuple[datetime, str | None]],
+):
+    for row in await repo.get_all_active_roulettes():
+        chat = row["chat_id"]
+        if row["phase"] == "collecting":
+            created = row["created_at"]
             if isinstance(created, str):
                 created = datetime.fromisoformat(created)
             if created.tzinfo is None:
-                created = created.replace(tzinfo=KYIV_TZ)
-            elapsed = (now_kyiv() - created).total_seconds()
-            remaining = max(1, COLLECT_TIMEOUT - int(elapsed))
-            if elapsed >= COLLECT_TIMEOUT:
-                await handle_collect_timeout(chat_id, bot, timers)
+                created = created.replace(tzinfo=timezone.utc)
+            remaining = ceil(COLLECT_TIMEOUT - (now_kyiv() - created).total_seconds())
+            if remaining <= 0:
+                await roulette.collect_timeout(chat)
             else:
-                timers.schedule_roulette_collect(chat_id, remaining)
-                restored += 1
-        elif phase == "playing":
-            # Player had their chance during downtime — immediate timeout
-            await handle_turn_timeout(chat_id, bot, timers)
-            restored += 1
-
-    logger.info("Restored %d active roulette games", restored)
+                roulette.timers.schedule_roulette_collect(chat, remaining)
+        elif row["phase"] == "playing":
+            game = _parse_game(row)
+            saved = turns.get(chat)
+            remaining = TURN_TIMEOUT
+            # Old timer records have no token. A stale timer cannot expire a newer turn.
+            if saved and saved[1] in (None, timer_token(game)):
+                remaining = ceil((saved[0] - now_kyiv()).total_seconds())
+            if remaining <= 0 or not game["play_order"]:
+                await roulette.turn_timeout(chat)
+            else:
+                await roulette.show_turn(game, remaining)
+        elif row["phase"] == "finished":
+            await roulette.finish(_parse_game(row))

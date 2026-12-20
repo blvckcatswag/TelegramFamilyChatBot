@@ -38,13 +38,9 @@ async def weekly_stats_job():
     await broadcasts.weekly_stats_job(current_job.get().bot)
 
 
-async def roulette_turn_timeout(chat_id: int):
-    from app.services.games.roulette import handle_turn_timeout
-    context = current_job.get()
-    await handle_turn_timeout(chat_id, context.bot, context.timers)
+async def roulette_turn_timeout(chat_id: int, token: str | None = None):
+    await current_job.get().roulette.turn_timeout(chat_id, token)
 
 
 async def roulette_collect_timeout(chat_id: int):
-    from app.services.games.roulette import handle_collect_timeout
-    context = current_job.get()
-    await handle_collect_timeout(chat_id, context.bot, context.timers)
+    await current_job.get().roulette.collect_timeout(chat_id)

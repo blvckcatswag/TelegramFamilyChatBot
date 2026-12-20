@@ -10,7 +10,7 @@ from app.scheduler import jobs
 from app.scheduler.execution import BotExecutor, JobContext, current_job
 from app.scheduler.runtime import create_scheduler, start_scheduler
 from app.scheduler.timers import Timers
-from app.services.games import roulette as game
+from app.services.games.roulette.service import RouletteService
 from app.utils.helpers import now_kyiv
 
 pytestmark = pytest.mark.asyncio
@@ -30,6 +30,8 @@ async def test_restart_reconciles_saved_timers_before_polling(tmp_path, monkeypa
     try:
         previous.add_job("app.scheduler.jobs:deliver_reminder", "date", run_date=past,
                          id="reminder_7", args=[-1, 7, "overdue"])
+        previous.add_job("app.scheduler.jobs:roulette_turn_timeout", "date", run_date=past,
+                         args=[-4], id="roulette_turn_-4")
         previous.add_job("app.scheduler.jobs:roulette_turn_timeout", "date",
                          run_date=future, args=[-2], id="roulette_turn_-2")
     finally:
@@ -43,18 +45,20 @@ async def test_restart_reconciles_saved_timers_before_polling(tmp_path, monkeypa
     monkeypatch.setattr(reminders, "deactivate_reminder", deactivate)
     monkeypatch.setattr(roulette, "get_all_active_roulettes", AsyncMock(return_value=[
         dict(chat_id=-3, phase="collecting", created_at=now_kyiv().isoformat()),
-        dict(chat_id=-4, phase="playing"),
+        dict(chat_id=-4, phase="playing", players=[], play_order=[{"id": 1}], results=[],
+             shot_count=0, msg_id=5),
     ]))
     timeout = AsyncMock()
-    monkeypatch.setattr(game, "handle_turn_timeout", timeout)
     bot = AsyncMock()
     scheduler = create_scheduler(url)
     timers = Timers(scheduler)
     try:
-        await start_scheduler(bot, timers, "07:30")
+        service = RouletteService(bot, timers)
+        monkeypatch.setattr(service, "turn_timeout", timeout)
+        await start_scheduler(bot, timers, "07:30", service)
         bot.send_message.assert_awaited_once()
         deactivate.assert_awaited_once_with(7)
-        timeout.assert_awaited_once_with(-4, bot, timers)
+        timeout.assert_awaited_once_with(-4)
         assert {j.id for j in scheduler.get_jobs()} == {
             "electricity_refresh", "weather_broadcast", "birthday_check", "monthly_awards",
             "quote_of_day", "cleanup_message_authors", "cat_affinity_decay", "weekly_stats",
@@ -82,7 +86,7 @@ async def test_executors_isolate_bots_and_do_not_leak_context(monkeypatch):
             bots.append(bot)
             scheduler = AsyncIOScheduler()
             timers = Timers(scheduler)
-            scheduler.add_executor(BotExecutor(JobContext(bot, timers)))
+            scheduler.add_executor(BotExecutor(JobContext(bot, RouletteService(bot, timers))))
             scheduler.start()
             schedulers.append(scheduler)
             await timers.schedule_reminder(5, chat_id, "<text>", now_kyiv())
@@ -110,19 +114,19 @@ async def test_timers_due_while_paused_run_after_resume(monkeypatch):
     monkeypatch.setattr(reminders, "deactivate_reminder", AsyncMock())
     bot = Mock(send_message=AsyncMock(side_effect=lambda *a, **kw: reminder_sent.set()))
     turn = AsyncMock(side_effect=lambda *a: turn_finished.set())
-    monkeypatch.setattr(game, "handle_turn_timeout", turn)
+    monkeypatch.setattr(RouletteService, "turn_timeout", turn)
     scheduler = AsyncIOScheduler()
     timers = Timers(scheduler)
-    scheduler.add_executor(BotExecutor(JobContext(bot, timers)))
+    scheduler.add_executor(BotExecutor(JobContext(bot, RouletteService(bot, timers))))
     scheduler.start(paused=True)
     try:
         await timers.schedule_reminder(1, -1, "due", now_kyiv() - timedelta(seconds=10))
-        timers.schedule_roulette_turn(-2, -10)
+        timers.schedule_roulette_turn(-2, -10, "1:0:2")
         bot.send_message.assert_not_awaited()
         turn.assert_not_awaited()
         scheduler.resume()
         await asyncio.wait_for(asyncio.gather(reminder_sent.wait(), turn_finished.wait()), 3)
         bot.send_message.assert_awaited_once()
-        turn.assert_awaited_once_with(-2, bot, timers)
+        turn.assert_awaited_once_with(-2, "1:0:2")
     finally:
         await stop(scheduler)

@@ -13,10 +13,12 @@ from app.db.database import init_db, get_db, close_db
 from app.db import repositories as repo
 from app.config import settings as cfg
 from app.utils.helpers import progress_bar, parse_date, format_birthday_date, safe_edit_text, safe_edit_reply_markup, now_kyiv
-from app.services.games.roulette import (
-    _check_cooldown_sync, _apply_mute, _edit_msg, _edit_or_send,
-    _parse_game, _current_player, _collecting_text, _playing_text, _final_text,
+from app.services.games.roulette.engine import _parse_game, _current_player
+from app.services.games.roulette.service import _check_cooldown_sync, _apply_mute
+from app.services.games.roulette.views import (
+    _edit_msg, _edit_or_send, _collecting_text, _playing_text, _final_text,
 )
+
 
 
 # ──────────────────── Fixtures ────────────────────
@@ -315,20 +317,6 @@ def test_roulette_current_player_wraps():
     assert _current_player(game)["id"] == USER_ID_1
     game["current_idx"] = 3  # 3 % 2 == 1
     assert _current_player(game)["id"] == USER_ID_2
-
-
-def test_roulette_shoot_logic():
-    """shot_count == bullet_pos means hit."""
-    for bullet_pos in range(1, 7):
-        for shot in range(1, 7):
-            hit = (shot == bullet_pos)
-            assert hit == (shot == bullet_pos)
-
-
-def test_roulette_bullet_always_in_range():
-    for _ in range(200):
-        bp = random.randint(1, 6)
-        assert 1 <= bp <= 6
 
 
 def test_roulette_collecting_text():
@@ -976,8 +964,7 @@ async def test_roulette_edit_or_send_fallback():
     sent_msg.message_id = 999
     bot.send_message.return_value = sent_msg
 
-    with patch("app.db.repositories.roulette.update_active_roulette"):
-        new_msg_id = await _edit_or_send(bot, CHAT_ID, 1, "fallback text")
+    new_msg_id = await _edit_or_send(bot, CHAT_ID, 1, "fallback text")
 
     bot.send_message.assert_awaited_once()
     assert new_msg_id == 999
