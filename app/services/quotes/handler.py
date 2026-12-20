@@ -4,7 +4,7 @@ from aiogram.types import Message, CallbackQuery
 
 from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import settings as settings_repo
-from app.bot.keyboards import quotes_menu_kb, back_to_menu_kb
+from app.bot.keyboards.inline import quotes_menu_kb, back_to_menu_kb
 from app.utils.helpers import mention_user, safe_edit_text
 
 router = Router()

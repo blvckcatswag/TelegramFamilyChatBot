@@ -9,7 +9,7 @@ from app.services.access import AccessPolicy
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import weather as weather_repo
 from app.config import settings as cfg
-from app.bot.keyboards import weather_menu_kb, weather_cities_delete_kb, back_to_menu_kb
+from app.bot.keyboards.inline import weather_menu_kb, weather_cities_delete_kb, back_to_menu_kb
 from app.utils.helpers import safe_edit_text, safe_edit_reply_markup
 
 

@@ -10,7 +10,7 @@ from aiogram.types import (
 )
 
 from app.config import settings as cfg
-from app.utils.reply_keyboards import kb_start
+from app.bot.keyboards.reply import kb_start
 
 router = Router()
 logger = logging.getLogger(__name__)

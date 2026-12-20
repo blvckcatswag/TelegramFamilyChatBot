@@ -4,7 +4,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 
-from app.bot.keyboards import birthdays_menu_kb, birthday_delete_kb
+from app.bot.keyboards.inline import birthdays_menu_kb, birthday_delete_kb
 from app.services.access import AccessPolicy
 from app.db.repositories import birthdays as birthdays_repo
 from app.utils.helpers import parse_date, format_birthday_date, safe_edit_text

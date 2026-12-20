@@ -5,7 +5,7 @@ from aiogram.filters import Command
 from aiogram.types import Message
 
 from app.db.repositories import blackjack as blackjack_repo
-from app.texts import BJ_WEEKLY_CLAIMED, BJ_WEEKLY_COOLDOWN
+from app.texts.blackjack import BJ_WEEKLY_CLAIMED, BJ_WEEKLY_COOLDOWN
 from .views import _win_rate
 
 router = Router()

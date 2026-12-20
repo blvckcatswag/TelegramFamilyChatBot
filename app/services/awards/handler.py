@@ -8,7 +8,7 @@ from app.db.repositories import awards as awards_repo
 from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import reactions as reactions_repo
 from app.db.repositories import translator as translator_repo
-from app.bot.keyboards import back_to_menu_kb
+from app.bot.keyboards.inline import back_to_menu_kb
 from app.utils.helpers import KYIV_TZ, mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
 
 router = Router()
