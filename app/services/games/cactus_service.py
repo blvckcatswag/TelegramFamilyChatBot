@@ -4,8 +4,9 @@ from app.db.repositories import cactus as cactus_repo
 from app.db.repositories import settings as settings_repo
 from app.config import settings as cfg
 from app.utils.helpers import today_str
-from app.texts import (
-    CACTUS_POSITIVE, CACTUS_NEGATIVE, GAMES_DISABLED,
+from app.texts.games import GAMES_DISABLED
+from app.texts.cactus import (
+    CACTUS_POSITIVE, CACTUS_NEGATIVE,
     CACTUS_OVERWATER, CACTUS_DEATH,
 )
 

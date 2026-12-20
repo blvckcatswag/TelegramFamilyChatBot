@@ -10,7 +10,7 @@ from app.db.repositories import mutes as mutes_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import users as users_repo
 from app.config import settings as cfg
-from app.bot.keyboards import duel_accept_kb
+from app.bot.keyboards.inline import duel_accept_kb
 from app.utils.helpers import mention_user, safe_edit_text
 
 from .common import apply_mute, cooldown

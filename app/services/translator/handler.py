@@ -7,7 +7,7 @@ from aiogram.types import Message
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import translator as translator_repo
 from app.config import settings as cfg
-from app.texts import TRANSLATOR_RESPONSES
+from app.texts.translator import TRANSLATOR_RESPONSES
 
 router = Router()
 

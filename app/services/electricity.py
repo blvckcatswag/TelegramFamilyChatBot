@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from app.bot.keyboards.labels import ELECTRICITY
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
 from aiogram.types import CallbackQuery, Message
@@ -316,7 +317,7 @@ async def refresh_cards(bot):
 
 
 @router.message(Command("bot_svet"))
-@router.message(F.text.casefold().in_({"⚡ свет", "бот свет", "бот світло", "bot svet"}))
+@router.message(F.text.casefold().in_({ELECTRICITY.casefold(), "бот свет", "бот світло", "bot svet"}))
 async def svet(message: Message, command: CommandObject | None = None):
     if command and command.args:
         args = command.args.lower().replace(",", ".").split()

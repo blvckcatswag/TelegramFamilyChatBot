@@ -9,7 +9,8 @@ from aiogram.types import (
 from app.db.repositories import home as home_repo
 from app.db.repositories import settings as settings_repo
 from app.utils.helpers import today_str, progress_bar, safe_edit_text
-from app.texts import HOME_ACTIONS, HOME_ORDER_MAX_COMMENT, HOME_ORDER_FULL_PHRASES, GAMES_DISABLED
+from app.texts.games import GAMES_DISABLED
+from app.texts.home import HOME_ACTIONS, HOME_ORDER_MAX_COMMENT, HOME_ORDER_FULL_PHRASES
 from .home_service import _build_status, perform_action
 
 router = Router()

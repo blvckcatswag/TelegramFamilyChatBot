@@ -5,7 +5,7 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from .service import ReminderService, parse_reminder_time
-from app.bot.keyboards import reminder_delete_kb, back_to_menu_kb, reminders_menu_kb
+from app.bot.keyboards.inline import reminder_delete_kb, back_to_menu_kb, reminders_menu_kb
 from app.utils.helpers import now_kyiv, safe_edit_text, safe_edit_reply_markup
 
 router = Router()

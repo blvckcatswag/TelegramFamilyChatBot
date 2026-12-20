@@ -6,9 +6,9 @@ from app.db.repositories import home as home_repo
 from app.db.repositories import settings as settings_repo
 from app.config import settings as cfg
 from app.utils.helpers import today_str, progress_bar
-from app.texts import (
+from app.texts.games import GAMES_DISABLED
+from app.texts.cat import (
     CAT_NEUTRAL, CAT_NEGATIVE, CAT_EASTER_EGG,
-    GAMES_DISABLED,
     CAT_FEED_DONE, CAT_PET_DONE, CAT_PLAY_DONE,
     CAT_FEED_COOLDOWN, CAT_PET_COOLDOWN, CAT_PLAY_COOLDOWN,
     CAT_LOW_AFFINITY_EVENTS,

@@ -4,7 +4,7 @@ from html import escape
 from aiogram import Bot, F, Router
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup
 
-from app import texts
+from app.texts import blackjack as texts
 from app.db.repositories import blackjack as accounts
 from app.utils.helpers import safe_edit_text
 from .views import _borrow_kb

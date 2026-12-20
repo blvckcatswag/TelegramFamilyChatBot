@@ -1,6 +1,6 @@
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
-from app import texts
+from app.texts import blackjack as texts
 from .engine import STAKES, BlackjackGame, Result, _card_value, _score
 
 

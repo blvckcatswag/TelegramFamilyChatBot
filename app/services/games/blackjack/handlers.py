@@ -6,7 +6,8 @@ from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 
 from app.db.repositories import settings
-from app.texts import BJ_BALANCE_ZERO, BJ_TIMEOUT, GAMES_DISABLED
+from app.texts.games import GAMES_DISABLED
+from app.texts.blackjack import BJ_BALANCE_ZERO, BJ_TIMEOUT
 from app.utils.helpers import safe_edit_text
 from .engine import STAKES
 from .service import BlackjackService, InvalidMove

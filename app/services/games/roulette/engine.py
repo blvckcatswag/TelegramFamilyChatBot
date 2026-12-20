@@ -3,7 +3,7 @@ import json
 import random
 from html import escape
 
-from app.texts import ROULETTE_DEATH, ROULETTE_SURVIVE
+from app.texts.roulette import ROULETTE_DEATH, ROULETTE_SURVIVE
 
 
 def _parse_game(row: dict) -> dict:

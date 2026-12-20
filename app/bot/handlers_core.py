@@ -18,14 +18,14 @@ from app.db.repositories import reminders as reminders_repo
 from app.db.repositories import roulette as roulette_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import weather as weather_repo
-from app.bot.keyboards import (
+from app.bot.keyboards.inline import (
     main_menu_kb, games_menu_kb, reminders_menu_kb, weather_menu_kb,
     quotes_menu_kb, stats_menu_kb, settings_kb, back_to_menu_kb,
 )
 
 from app.utils.helpers import mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
-from app.utils.reply_keyboards import kb_start
-from app.texts import WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
+from app.bot.keyboards.reply import kb_start
+from app.texts.core import WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
 
 logger = logging.getLogger(__name__)
 
