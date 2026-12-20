@@ -28,6 +28,7 @@ async def test_restart_reconciles_saved_timers_before_polling(tmp_path, monkeypa
     past = now_kyiv() - timedelta(minutes=2)
     future = now_kyiv() + timedelta(hours=1)
     try:
+        previous.add_job(jobs.broadcast_weather, "cron", hour=9, id="quote_of_day")
         previous.add_job("app.scheduler.jobs:deliver_reminder", "date", run_date=past,
                          id="reminder_7", args=[-1, 7, "overdue"])
         previous.add_job("app.scheduler.jobs:roulette_turn_timeout", "date", run_date=past,
@@ -61,7 +62,7 @@ async def test_restart_reconciles_saved_timers_before_polling(tmp_path, monkeypa
         timeout.assert_awaited_once_with(-4)
         assert {j.id for j in scheduler.get_jobs()} == {
             "electricity_refresh", "weather_broadcast", "birthday_check", "monthly_awards",
-            "quote_of_day", "cleanup_message_authors", "cat_affinity_decay", "weekly_stats",
+            "cleanup_message_authors", "cat_affinity_decay", "weekly_stats",
             "home_decay", "home_weekly_reset", "reminder_8", "roulette_collect_-3",
         }
         assert scheduler.get_job("reminder_8").func is jobs.deliver_reminder

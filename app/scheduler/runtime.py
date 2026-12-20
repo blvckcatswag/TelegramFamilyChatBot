@@ -50,9 +50,6 @@ def setup_cron_jobs(s: AsyncIOScheduler, weather_time: str):
     s.add_job(jobs.monthly_awards_job, "cron", day="last", hour=20, minute=0,
               id="monthly_awards", replace_existing=True)
 
-    # Quote of the day — every day at 09:00 Kyiv
-    s.add_job(jobs.quote_of_the_day, "cron", hour=9, minute=0, id="quote_of_day", replace_existing=True)
-
     # Cleanup old MessageAuthor records (older than 30 days) — every 1st of month at 03:00 Kyiv
     s.add_job(jobs.cleanup_message_authors, "cron", day=1, hour=3, minute=0,
               id="cleanup_message_authors", replace_existing=True)

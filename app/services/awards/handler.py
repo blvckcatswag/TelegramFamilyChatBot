@@ -6,7 +6,6 @@ from aiogram import F
 
 from app.texts.core import BUTTON_UNAVAILABLE
 from app.db.repositories import awards as awards_repo
-from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import reactions as reactions_repo
 from app.db.repositories import translator as translator_repo
 from app.bot.keyboards.inline import back_to_menu_kb
@@ -22,7 +21,6 @@ AWARD_TYPES = {
     "lucky_survivor": "🔫 Везунчик",
     "clown": "🤡 Клоун месяца",
     "beloved": "❤️ Любимчик",
-    "quote_star": "💬 Цитата месяца",
     "yasno_master": "🗣️ Мастер ясно",
 }
 
@@ -117,14 +115,7 @@ async def calculate_monthly_awards(chat_id: int, year: int, month: int) -> list[
                        "value": f"{received_top[0]['cnt']} реакций",
                        "name": received_top[0]["first_name"] or received_top[0]["username"]})
 
-    # 7. Quote star
-    quote_counts = await quotes_repo.get_quote_counts(chat_id)
-    if quote_counts:
-        awards.append({"type": "quote_star", "user_id": quote_counts[0]["author_id"],
-                       "value": f"{quote_counts[0]['cnt']} цитат",
-                       "name": quote_counts[0]["first_name"] or quote_counts[0]["username"]})
-
-    # 8. Yasno master
+    # 7. Yasno master
     yasno_top = await translator_repo.get_translator_top(chat_id)
     if yasno_top:
         awards.append({"type": "yasno_master", "user_id": yasno_top[0]["user_id"],

@@ -1,13 +1,12 @@
 from app.db import database
 
 
-async def save_message_author(chat_id: int, message_id: int, user_id: int,
-                              text: str | None = None, media_type: str | None = None) -> None:
+async def save_message_author(chat_id: int, message_id: int, user_id: int) -> None:
     db = await database.get_db()
     await db.execute(
-        "INSERT INTO MessageAuthor (chat_id, message_id, user_id, text, media_type) "
-        "VALUES ($1, $2, $3, $4, $5) ON CONFLICT (chat_id, message_id) DO NOTHING",
-        chat_id, message_id, user_id, text, media_type,
+        "INSERT INTO MessageAuthor (chat_id, message_id, user_id) "
+        "VALUES ($1, $2, $3) ON CONFLICT (chat_id, message_id) DO NOTHING",
+        chat_id, message_id, user_id,
     )
 
 

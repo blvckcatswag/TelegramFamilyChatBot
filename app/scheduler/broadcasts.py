@@ -12,7 +12,6 @@ from app.db.repositories import cactus as cactus_repo
 from app.db.repositories import cat as cat_repo
 from app.db.repositories import chats as chats_repo
 from app.db.repositories import duels as duels_repo
-from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import weather as weather_repo
 
@@ -101,30 +100,6 @@ async def monthly_awards_job(bot: Bot):
             await chats_repo.set_chat_active(chat["chat_id"], False)
         except Exception as e:
             logger.error(f"Monthly awards failed for {chat['chat_id']}: {e}")
-
-
-async def quote_of_the_day(bot: Bot):
-    chats = await chats_repo.get_all_active_chats()
-    for chat in chats:
-        chat_id = chat["chat_id"]
-        settings = await settings_repo.get_settings(chat_id)
-        if not settings.get("quotes_enabled"):
-            continue
-
-        quote = await quotes_repo.get_random_quote(chat_id)
-        if not quote:
-            continue
-
-        author = quote.get("first_name") or quote.get("username") or "Неизвестный"
-        try:
-            await bot.send_message(
-                chat_id,
-                f"🌅 <b>Цитата дня</b>\n\n"
-                f"<i>«{quote['text']}»</i>\n— {author}",
-                parse_mode="HTML",
-            )
-        except Exception:
-            logger.exception("Daily quote delivery failed")
 
 
 async def weekly_stats_job(bot: Bot):

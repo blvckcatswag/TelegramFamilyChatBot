@@ -10,7 +10,6 @@ BOT_TOKEN: str = os.getenv("BOT_TOKEN", "")
 SUPERADMIN_ID: int = int(os.getenv("SUPERADMIN_ID", "0"))
 OPENWEATHER_API_KEY: str = os.getenv("OPENWEATHER_API_KEY", "")
 SENTRY_DSN: str = os.getenv("SENTRY_DSN", "")
-CACHE_GROUP_QUOTE_TEXT = os.getenv("CACHE_GROUP_QUOTE_TEXT", "0") == "1"
 
 # Database: PostgreSQL (production) or SQLite (local dev/tests)
 # postgresql://user:pass@host:port/dbname  OR  sqlite:///path/to/bot.db
@@ -29,7 +28,6 @@ CRYPTO_TON: str = os.getenv("CRYPTO_TON", "UQA6R_p4Wcazh9yGV5_mDIzeIu9i5FHpIzspb
 # --- Limits ---
 MAX_WEATHER_CITIES_PER_CHAT = 5
 MAX_REMINDERS_PER_CHAT = 20
-MAX_QUOTES_PER_CHAT = 500
 MAX_WEATHER_REQUESTS_PER_HOUR = 10
 
 # --- Game defaults ---

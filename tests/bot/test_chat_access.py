@@ -8,6 +8,24 @@ from .sample_data import CHAT_ID, USER_ID_1, USER_ID_2
 
 
 @pytest.mark.asyncio
+@pytest.mark.parametrize("legacy", [False, True])
+async def test_chat_migration_with_optional_archive(setup_chat, legacy):
+    from app.db.database import get_db
+
+    db = await get_db()
+    if legacy:
+        await db.execute("CREATE TABLE Quote (chat_id INTEGER REFERENCES Chat(chat_id))")
+        await db.execute("INSERT INTO Quote VALUES ($1)", CHAT_ID)
+    await repo.get_settings(CHAT_ID)
+    await repo.update_setting(CHAT_ID, "weather_time", "11:15")
+    new_id = CHAT_ID - 1
+    await repo.chats.migrate_chat(CHAT_ID, new_id)
+    assert (await repo.get_settings(new_id))["weather_time"] == "11:15"
+    if legacy:
+        assert await db.fetchval("SELECT chat_id FROM Quote") == new_id
+
+
+@pytest.mark.asyncio
 async def test_owner_registration_and_transfer(setup_chat):
     assert not await repo.assign_owner(CHAT_ID, USER_ID_2)
     assert not await repo.assign_owner(CHAT_ID, USER_ID_2, actor_id=USER_ID_2)

@@ -19,6 +19,7 @@ class Timers:
 
     def clear_for_restore(self):
         """While paused, discard old timers before rebuilding from authoritative DB rows."""
+        self._remove("quote_of_day")  # Старая задача хранится в SQLAlchemyJobStore.
         turns = {}
         for job in self.scheduler.get_jobs():
             if job.id.startswith("roulette_turn_") and job.next_run_time:

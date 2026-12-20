@@ -3,7 +3,7 @@ from app.db.repositories._rows import record
 from app.models.identity import Settings
 
 TOGGLES = frozenset({
-    "weather_enabled", "translator_enabled", "games_enabled", "birthdays_enabled", "quotes_enabled",
+    "weather_enabled", "translator_enabled", "games_enabled", "birthdays_enabled",
 })
 
 

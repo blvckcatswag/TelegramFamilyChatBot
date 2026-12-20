@@ -21,7 +21,6 @@ async def test_postgres_award_bounds(monkeypatch, month):
     for module, name in [
         (repo.reactions, "get_clown_reactions_top"),
         (repo.reactions, "get_reactions_received_top"),
-        (repo.quotes, "get_quote_counts"),
         (repo.translator, "get_translator_top"),
     ]:
         monkeypatch.setattr(module, name, AsyncMock(return_value=[]))

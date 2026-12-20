@@ -125,12 +125,11 @@ async def test_limiter_shares_window_and_recovers(member, monkeypatch):
     assert len(limiter.requests) == 2
 
 
-@pytest.mark.parametrize("kind,enabled,text,expected", [
-    ("private", True, "private", None), ("group", False, "secret", None),
-    ("group", True, "/help", None), ("supergroup", True, "quote", "quote"),
+@pytest.mark.parametrize("kind,text", [
+    ("private", "private"), ("group", "secret"),
+    ("group", "/help"), ("supergroup", "message"),
 ])
-async def test_message_cache(monkeypatch, kind, enabled, text, expected):
-    monkeypatch.setattr(middleware.cfg, "CACHE_GROUP_QUOTE_TEXT", enabled)
+async def test_message_cache_only_stores_author(monkeypatch, kind, text):
     for module, name in [
         (repo.chats, "is_chat_banned"),
         (repo.chats, "get_or_create_chat"),
@@ -141,12 +140,12 @@ async def test_message_cache(monkeypatch, kind, enabled, text, expected):
     event = Message(message_id=1, date=123456, chat=Chat(id=-10, type=kind, title="Test"),
                     from_user=User(id=200, is_bot=False, first_name="Member"), text=text)
     await middleware.RegisterMiddleware()(AsyncMock(), event, {})
-    repo.messages.save_message_author.assert_awaited_once_with(-10, 1, 200, expected, None)
+    repo.messages.save_message_author.assert_awaited_once_with(-10, 1, 200)
     assert len(repo.chats.get_or_create_chat.await_args.args) == 2
 
 
 async def test_sentry_discards_sensitive_fields(monkeypatch):
-    monkeypatch.setattr(middleware.cfg, "SENTRY_DSN", "")
+    monkeypatch.setattr("app.config.settings.SENTRY_DSN", "")
     from main import sanitize_event
     event = {"user": {"id": "secret"}, "tags": {"chat": "secret"}, "message": "secret",
              "breadcrumbs": ["secret"], "exception": {"values": [

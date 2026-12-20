@@ -44,4 +44,3 @@ class Settings(TypedDict):
     translator_enabled: bool
     games_enabled: bool
     birthdays_enabled: bool
-    quotes_enabled: bool
