@@ -1,10 +1,14 @@
 from typing import Any, Awaitable, Callable, Dict
 from collections import OrderedDict, deque
 from time import monotonic
+
+from app.db.repositories import chats as chats_repo
+from app.db.repositories import messages as messages_repo
+from app.db.repositories import users as users_repo
 from app.config import settings as cfg
 from aiogram import BaseMiddleware
 from aiogram.types import TelegramObject, Message, CallbackQuery
-from app.db import repositories as repo
+
 
 
 class RegisterMiddleware(BaseMiddleware):
@@ -32,11 +36,11 @@ class RegisterMiddleware(BaseMiddleware):
 
         if chat_id and user:
             # Check if chat is banned
-            if await repo.is_chat_banned(chat_id):
+            if await chats_repo.is_chat_banned(chat_id):
                 return
 
-            await repo.get_or_create_chat(chat_id, chat_title)
-            await repo.get_or_create_user(
+            await chats_repo.get_or_create_chat(chat_id, chat_title)
+            await users_repo.get_or_create_user(
                 user.id, chat_id, user.username, user.first_name,
                 last_name=user.last_name,
                 language_code=user.language_code,
@@ -64,7 +68,7 @@ class RegisterMiddleware(BaseMiddleware):
                     media_type = "audio"
                 elif event.document:
                     media_type = "document"
-                await repo.save_message_author(
+                await messages_repo.save_message_author(
                     chat_id, event.message_id, user.id, msg_text, media_type,
                 )
 

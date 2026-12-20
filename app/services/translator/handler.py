@@ -3,7 +3,9 @@ import re
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message
-from app.db import repositories as repo
+
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import translator as translator_repo
 from app.config import settings as cfg
 from app.texts import TRANSLATOR_RESPONSES
 
@@ -22,7 +24,7 @@ async def check_translator_trigger(message: Message):
         return
 
     chat_id = message.chat.id
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("translator_enabled"):
         return
 
@@ -41,14 +43,14 @@ async def check_translator_trigger(message: Message):
     if random.random() > cfg.TRANSLATOR_TRIGGER_CHANCE:
         return
 
-    await repo.log_translator(chat_id, message.from_user.id, triggered_word)
+    await translator_repo.log_translator(chat_id, message.from_user.id, triggered_word)
     response = random.choice(TRANSLATOR_RESPONSES)
     await message.reply(response)
 
 
 @router.message(Command("ясно_топ"))
 async def cmd_yasno_top(message: Message):
-    top = await repo.get_translator_top(message.chat.id)
+    top = await translator_repo.get_translator_top(message.chat.id)
     if not top:
         await message.answer("🔎 Никто ещё не попался переводчику!")
         return

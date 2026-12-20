@@ -11,8 +11,9 @@ from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message, BufferedInputFile
 
+from app.db.repositories import feedback as feedback_repo
 from app.config import settings as cfg
-from app.db import repositories as repo
+
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -140,7 +141,7 @@ async def cmd_export_bugs(message: Message) -> None:
             category_filter = low
 
     try:
-        items = await repo.get_all_feedback(
+        items = await feedback_repo.get_all_feedback(
             status=status_filter,
             category=category_filter,
         )

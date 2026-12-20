@@ -3,7 +3,11 @@ from aiogram import Router, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram import F
-from app.db import repositories as repo
+
+from app.db.repositories import awards as awards_repo
+from app.db.repositories import quotes as quotes_repo
+from app.db.repositories import reactions as reactions_repo
+from app.db.repositories import translator as translator_repo
 from app.bot.keyboards import back_to_menu_kb
 from app.utils.helpers import KYIV_TZ, mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
 
@@ -100,28 +104,28 @@ async def calculate_monthly_awards(chat_id: int, year: int, month: int) -> list[
                            "name": name})
 
     # 5. Clown
-    clown_top = await repo.get_clown_reactions_top(chat_id)
+    clown_top = await reactions_repo.get_clown_reactions_top(chat_id)
     if clown_top:
         awards.append({"type": "clown", "user_id": clown_top[0]["to_user_id"],
                        "value": f"{clown_top[0]['cnt']} 🤡",
                        "name": clown_top[0]["first_name"] or clown_top[0]["username"]})
 
     # 6. Beloved
-    received_top = await repo.get_reactions_received_top(chat_id)
+    received_top = await reactions_repo.get_reactions_received_top(chat_id)
     if received_top:
         awards.append({"type": "beloved", "user_id": received_top[0]["to_user_id"],
                        "value": f"{received_top[0]['cnt']} реакций",
                        "name": received_top[0]["first_name"] or received_top[0]["username"]})
 
     # 7. Quote star
-    quote_counts = await repo.get_quote_counts(chat_id)
+    quote_counts = await quotes_repo.get_quote_counts(chat_id)
     if quote_counts:
         awards.append({"type": "quote_star", "user_id": quote_counts[0]["author_id"],
                        "value": f"{quote_counts[0]['cnt']} цитат",
                        "name": quote_counts[0]["first_name"] or quote_counts[0]["username"]})
 
     # 8. Yasno master
-    yasno_top = await repo.get_translator_top(chat_id)
+    yasno_top = await translator_repo.get_translator_top(chat_id)
     if yasno_top:
         awards.append({"type": "yasno_master", "user_id": yasno_top[0]["user_id"],
                        "value": f"{yasno_top[0]['cnt']} раз",
@@ -139,7 +143,7 @@ async def publish_monthly_awards(bot: Bot, chat_id: int):
         return
 
     for a in awards:
-        await repo.save_award(chat_id, year, month, a["type"], a["user_id"], a["value"])
+        await awards_repo.save_award(chat_id, year, month, a["type"], a["user_id"], a["value"])
 
     lines = [f"🏆 <b>Награды месяца ({month:02d}.{year})</b>\n"]
     for a in awards:
@@ -175,7 +179,7 @@ async def cmd_awards(message: Message):
     now = now_kyiv()
     year, month = now.year, now.month
 
-    awards = await repo.get_awards(message.chat.id, year, month)
+    awards = await awards_repo.get_awards(message.chat.id, year, month)
     if not awards:
         await message.answer(f"🏆 Нет наград за {month:02d}.{year}. Итоги подводятся в конце месяца.")
         return
@@ -186,7 +190,7 @@ async def cmd_awards(message: Message):
 
 @router.message(Command("awards_all"))
 async def cmd_awards_all(message: Message):
-    awards = await repo.get_all_awards(message.chat.id)
+    awards = await awards_repo.get_all_awards(message.chat.id)
     text = format_awards_list(awards)
     await message.answer(f"🏆 <b>Все награды</b>\n{text}", parse_mode="HTML")
 
@@ -194,7 +198,7 @@ async def cmd_awards_all(message: Message):
 @router.callback_query(F.data == "stats:awards")
 async def cb_stats_awards(callback: CallbackQuery):
     now = now_kyiv()
-    awards = await repo.get_awards(callback.message.chat.id, now.year, now.month)
+    awards = await awards_repo.get_awards(callback.message.chat.id, now.year, now.month)
     text = format_awards_list(awards)
     await safe_edit_text(callback.message, 
         f"🏆 <b>Награды</b>\n{text}",

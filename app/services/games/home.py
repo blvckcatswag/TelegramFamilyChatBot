@@ -5,7 +5,9 @@ from aiogram.filters import Command
 from aiogram.types import (
     CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, Message,
 )
-from app.db import repositories as repo
+
+from app.db.repositories import home as home_repo
+from app.db.repositories import settings as settings_repo
 from app.utils.helpers import today_str, progress_bar, safe_edit_text
 from app.texts import (
     HOME_ACTIONS, HOME_TEXTS,
@@ -76,19 +78,19 @@ async def _do_home_action(message: Message, action: str) -> None:
     user_id = message.from_user.id
     today = today_str()
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await message.answer(GAMES_DISABLED)
         return
 
-    order = await repo.get_home_order(chat_id)
+    order = await home_repo.get_home_order(chat_id)
 
     if order >= 100:
         phrase = random.choice(HOME_ORDER_FULL_PHRASES)
         await _send_or_edit(chat_id, message, f"🏆 {phrase}")
         return
 
-    done_today = await repo.get_home_actions_today(chat_id, user_id, today)
+    done_today = await home_repo.get_home_actions_today(chat_id, user_id, today)
     if action in done_today:
         not_done = [
             f"{HOME_ACTIONS[k][0]} {HOME_ACTIONS[k][1]}"
@@ -105,8 +107,8 @@ async def _do_home_action(message: Message, action: str) -> None:
     tier = _score_tier(n)
     result_text = random.choice(HOME_TEXTS[action][tier])
 
-    new_order = await repo.update_home_order(chat_id, n)
-    await repo.add_home_action(chat_id, user_id, action, today)
+    new_order = await home_repo.update_home_order(chat_id, n)
+    await home_repo.add_home_action(chat_id, user_id, action, today)
     done_today.add(action)
 
     emoji, _ = HOME_ACTIONS[action]
@@ -133,12 +135,12 @@ async def cb_home(callback: CallbackQuery):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await callback.answer(GAMES_DISABLED, show_alert=True)
         return
 
-    order = await repo.get_home_order(chat_id)
+    order = await home_repo.get_home_order(chat_id)
     if order >= 100:
         phrase = random.choice(HOME_ORDER_FULL_PHRASES)
         await safe_edit_text(
@@ -152,7 +154,7 @@ async def cb_home(callback: CallbackQuery):
         await callback.answer()
         return
 
-    done_today = await repo.get_home_actions_today(chat_id, user_id, today_str())
+    done_today = await home_repo.get_home_actions_today(chat_id, user_id, today_str())
     text = _build_status(order, done_today)
     await safe_edit_text(callback.message, text, reply_markup=_home_inline_kb(done_today), parse_mode="HTML")
     await callback.answer()
@@ -184,18 +186,18 @@ async def cb_home_action(callback: CallbackQuery):
     today = today_str()
 
     try:
-        s = await repo.get_settings(chat_id)
+        s = await settings_repo.get_settings(chat_id)
         if not s.get("games_enabled"):
             await callback.answer(GAMES_DISABLED, show_alert=True)
             return
 
-        order = await repo.get_home_order(chat_id)
+        order = await home_repo.get_home_order(chat_id)
         if order >= 100:
             phrase = random.choice(HOME_ORDER_FULL_PHRASES)
             await callback.answer(phrase, show_alert=True)
             return
 
-        done_today = await repo.get_home_actions_today(chat_id, user_id, today)
+        done_today = await home_repo.get_home_actions_today(chat_id, user_id, today)
         if action in done_today:
             not_done = [
                 f"{HOME_ACTIONS[k][0]} {HOME_ACTIONS[k][1]}"
@@ -209,8 +211,8 @@ async def cb_home_action(callback: CallbackQuery):
         tier = _score_tier(n)
         result_text = random.choice(HOME_TEXTS[action][tier])
 
-        new_order = await repo.update_home_order(chat_id, n)
-        await repo.add_home_action(chat_id, user_id, action, today)
+        new_order = await home_repo.update_home_order(chat_id, n)
+        await home_repo.add_home_action(chat_id, user_id, action, today)
         done_today.add(action)
 
         emoji, _ = HOME_ACTIONS[action]
@@ -229,13 +231,13 @@ async def cmd_home(message: Message):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await message.answer(GAMES_DISABLED)
         return
 
-    order = await repo.get_home_order(chat_id)
-    done_today = await repo.get_home_actions_today(chat_id, user_id, today_str())
+    order = await home_repo.get_home_order(chat_id)
+    done_today = await home_repo.get_home_actions_today(chat_id, user_id, today_str())
     text = _build_status(order, done_today)
     sent = await message.answer(text, parse_mode="HTML")
     _last_home_msg[chat_id] = sent.message_id

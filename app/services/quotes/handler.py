@@ -1,7 +1,9 @@
 from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
-from app.db import repositories as repo
+
+from app.db.repositories import quotes as quotes_repo
+from app.db.repositories import settings as settings_repo
 from app.bot.keyboards import quotes_menu_kb, back_to_menu_kb
 from app.utils.helpers import mention_user, safe_edit_text
 
@@ -16,7 +18,7 @@ async def cmd_quote(message: Message):
         )
         return
 
-    s = await repo.get_settings(message.chat.id)
+    s = await settings_repo.get_settings(message.chat.id)
     if not s.get("quotes_enabled"):
         await message.answer("💬 Цитаты отключены.")
         return
@@ -29,7 +31,7 @@ async def cmd_quote(message: Message):
     author_id = reply.from_user.id if reply.from_user else 0
     saved_by_id = message.from_user.id
 
-    quote_id = await repo.save_quote(
+    quote_id = await quotes_repo.save_quote(
         message.chat.id, author_id, saved_by_id,
         reply.text, reply.message_id,
     )
@@ -47,7 +49,7 @@ async def cmd_quote(message: Message):
 
 @router.message(Command("quote_random"))
 async def cmd_quote_random(message: Message):
-    quote = await repo.get_random_quote(message.chat.id)
+    quote = await quotes_repo.get_random_quote(message.chat.id)
     if not quote:
         await message.answer("💬 Нет сохранённых цитат.")
         return
@@ -68,7 +70,7 @@ async def cmd_quote_last(message: Message):
         except ValueError:
             pass
 
-    quotes = await repo.get_last_quotes(message.chat.id, n)
+    quotes = await quotes_repo.get_last_quotes(message.chat.id, n)
     if not quotes:
         await message.answer("💬 Нет цитат.")
         return
@@ -85,7 +87,7 @@ async def cmd_quote_last(message: Message):
 
 @router.callback_query(F.data == "quote:random")
 async def cb_quote_random(callback: CallbackQuery):
-    quote = await repo.get_random_quote(callback.message.chat.id)
+    quote = await quotes_repo.get_random_quote(callback.message.chat.id)
     if not quote:
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())
         await callback.answer()
@@ -101,7 +103,7 @@ async def cb_quote_random(callback: CallbackQuery):
 
 @router.callback_query(F.data == "quote:last")
 async def cb_quote_last(callback: CallbackQuery):
-    quotes = await repo.get_last_quotes(callback.message.chat.id, 5)
+    quotes = await quotes_repo.get_last_quotes(callback.message.chat.id, 5)
     if not quotes:
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())
         await callback.answer()
@@ -118,7 +120,7 @@ async def cb_quote_last(callback: CallbackQuery):
 
 @router.callback_query(F.data == "quote:counts")
 async def cb_quote_counts(callback: CallbackQuery):
-    counts = await repo.get_quote_counts(callback.message.chat.id)
+    counts = await quotes_repo.get_quote_counts(callback.message.chat.id)
     if not counts:
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())
         await callback.answer()

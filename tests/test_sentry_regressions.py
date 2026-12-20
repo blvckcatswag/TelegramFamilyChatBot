@@ -18,9 +18,13 @@ pytestmark = pytest.mark.asyncio
 async def test_postgres_award_bounds(monkeypatch, month):
     db = Mock(is_postgres=True, fetch=AsyncMock(return_value=[]))
     monkeypatch.setattr(database, "get_db", AsyncMock(return_value=db))
-    for name in ("get_clown_reactions_top", "get_reactions_received_top",
-                 "get_quote_counts", "get_translator_top"):
-        monkeypatch.setattr(repo, name, AsyncMock(return_value=[]))
+    for module, name in [
+        (repo.reactions, "get_clown_reactions_top"),
+        (repo.reactions, "get_reactions_received_top"),
+        (repo.quotes, "get_quote_counts"),
+        (repo.translator, "get_translator_top"),
+    ]:
+        monkeypatch.setattr(module, name, AsyncMock(return_value=[]))
     await awards.calculate_monthly_awards(-1, 2026, month)
     windows = [c.args[1:] for c in db.fetch.await_args_list if "created_at" in c.args[0]]
     end = (2026, 12) if month == 11 else (2027, 1)
@@ -31,16 +35,20 @@ async def test_postgres_award_bounds(monkeypatch, month):
 async def test_weekly_forbidden_skips_only_removed_chat(monkeypatch):
     bot = AsyncMock()
     monkeypatch.setattr(jobs, "_bot", bot)
-    monkeypatch.setattr(repo, "get_all_active_chats", AsyncMock(
+    monkeypatch.setattr(repo.chats, "get_all_active_chats", AsyncMock(
         return_value=[{"chat_id": -1}, {"chat_id": -2}]))
-    for name in ("get_cactus_top", "get_cat_top", "get_duel_top"):
-        monkeypatch.setattr(repo, name, AsyncMock(return_value=[]))
-    monkeypatch.setattr(repo, "set_chat_active", AsyncMock())
+    for module, name in [
+        (repo.cactus, "get_cactus_top"),
+        (repo.cat, "get_cat_top"),
+        (repo.duels, "get_duel_top"),
+    ]:
+        monkeypatch.setattr(module, name, AsyncMock(return_value=[]))
+    monkeypatch.setattr(repo.chats, "set_chat_active", AsyncMock())
     bot.send_message.side_effect = [
         TelegramForbiddenError(method=SendMessage(chat_id=-1, text="stats"),
                                message="bot was kicked"), None]
     await jobs.weekly_stats_job()
-    repo.set_chat_active.assert_awaited_once_with(-1, False)
+    repo.chats.set_chat_active.assert_awaited_once_with(-1, False)
     assert [c.args[0] for c in bot.send_message.await_args_list] == [-1, -2]
 
 

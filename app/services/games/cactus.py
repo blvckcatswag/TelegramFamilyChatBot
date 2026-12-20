@@ -4,7 +4,10 @@ from datetime import timedelta
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery, ChatPermissions
-from app.db import repositories as repo
+
+from app.db.repositories import cactus as cactus_repo
+from app.db.repositories import mutes as mutes_repo
+from app.db.repositories import settings as settings_repo
 from app.config import settings as cfg
 from app.utils.helpers import today_str, now_kyiv, safe_edit_text
 from app.texts import (
@@ -52,11 +55,11 @@ async def can_mute_user(bot: Bot, chat_id: int, user_id: int) -> bool:
 
 async def _build_cactus_response(chat_id: int, user_id: int, bot: Bot) -> str:
     """Compute cactus result, update DB, return text to display."""
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         return GAMES_DISABLED
 
-    cactus = await repo.get_cactus(chat_id, user_id)
+    cactus = await cactus_repo.get_cactus(chat_id, user_id)
     today = today_str()
 
     waters_today = cactus.get("waters_today", 0) or 0
@@ -68,7 +71,7 @@ async def _build_cactus_response(chat_id: int, user_id: int, bot: Bot) -> str:
 
     if random.random() < overwater_chance:
         old_height = cactus["height_cm"]
-        await repo.reset_cactus(chat_id, user_id)
+        await cactus_repo.reset_cactus(chat_id, user_id)
         return random.choice(CACTUS_DEATH).format(height=old_height)
 
     waters_today += 1
@@ -76,7 +79,7 @@ async def _build_cactus_response(chat_id: int, user_id: int, bot: Bot) -> str:
     roll = random.random()
     if roll < cfg.CACTUS_NEGATIVE_CHANCE:
         new_height = max(0, cactus["height_cm"] - 1)
-        await repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
+        await cactus_repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
 
         neg_text = random.choice(CACTUS_NEGATIVE)
 
@@ -88,7 +91,7 @@ async def _build_cactus_response(chat_id: int, user_id: int, bot: Bot) -> str:
                     permissions=ChatPermissions(can_send_messages=False),
                     until_date=mute_until,
                 )
-                await repo.log_mute(chat_id, user_id, "cactus", mute_until.isoformat())
+                await mutes_repo.log_mute(chat_id, user_id, "cactus", mute_until.isoformat())
                 neg_text += f"\n🔇 Мут на {cfg.CACTUS_MUTE_MINUTES} минут!"
             except Exception:
                 neg_text += f"\n📉 Штраф: -1 см (= {new_height} см)"
@@ -99,7 +102,7 @@ async def _build_cactus_response(chat_id: int, user_id: int, bot: Bot) -> str:
 
     # Success
     new_height = cactus["height_cm"] + 1
-    await repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
+    await cactus_repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
 
     stage_emoji, stage_name = _get_stage(new_height)
     pos_text = random.choice(CACTUS_POSITIVE)

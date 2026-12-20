@@ -30,10 +30,19 @@ class _DeleteTriggerMiddleware(BaseMiddleware):
             pass
         return result
 
-
+from app.db.repositories import cactus as cactus_repo
+from app.db.repositories import cat as cat_repo
+from app.db.repositories import duels as duels_repo
+from app.db.repositories import quotes as quotes_repo
+from app.db.repositories import reactions as reactions_repo
+from app.db.repositories import roulette as roulette_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import users as users_repo
+from app.db.repositories import weather as weather_repo
 from app.bot.keyboards import settings_kb, weather_cities_delete_kb
 from app.config.settings import SUPERADMIN_ID
-from app.db import repositories as repo
+from app.services.reminders.service import ReminderService
+
 from app.services.games.blackjack import cmd_blackjack
 from app.services.games.cactus import play_cactus
 from app.services.games.cat import _send_cat
@@ -157,14 +166,14 @@ async def handle_settings(message: Message):
     logger.info("Reply KB: ⚙️ Настройки — user=%s", message.from_user.id)
     chat_id = message.chat.id
     user_id = message.from_user.id
-    role = await repo.get_user_role(user_id, chat_id)
+    role = await users_repo.get_user_role(user_id, chat_id)
     if role != "owner" and user_id != SUPERADMIN_ID:
         await message.answer(
             "❌ Настройки доступны только владельцу чата.",
             reply_markup=kb_menu(),
         )
         return
-    settings = await repo.get_settings(chat_id)
+    settings = await settings_repo.get_settings(chat_id)
     await message.answer(
         "⚙️ <b>Настройки чата</b>\n\nНажми кнопку для переключения модуля:",
         reply_markup=settings_kb(settings), parse_mode="HTML",
@@ -284,9 +293,9 @@ async def handle_home_trash(message: Message):
 async def handle_top_games(message: Message):
     logger.info("Reply KB: 🏆 Топ — user=%s", message.from_user.id)
     chat_id = message.chat.id
-    cactus_top = await repo.get_cactus_top(chat_id, 5)
-    cat_top = await repo.get_cat_top(chat_id, 5)
-    duel_top = await repo.get_duel_top(chat_id, 5)
+    cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
+    cat_top = await cat_repo.get_cat_top(chat_id, 5)
+    duel_top = await duels_repo.get_duel_top(chat_id, 5)
 
     def fmt_list(items, val_key, unit):
         if not items:
@@ -315,9 +324,9 @@ async def handle_create_reminder(message: Message, state: FSMContext):
 
 
 @router.message(F.text == "📋 Мои напоминания")
-async def handle_my_reminders(message: Message):
+async def handle_my_reminders(message: Message, reminder_service: ReminderService):
     logger.info("Reply KB: 📋 Мои напоминания — user=%s", message.from_user.id)
-    await cmd_reminders(message)
+    await cmd_reminders(message, reminder_service)
 
 
 # ── Weather ─────────────────────────────────────────────────────────
@@ -340,7 +349,7 @@ async def handle_add_city(message: Message, state: FSMContext):
 @router.message(F.text == "➖ Удалить город")
 async def handle_del_city(message: Message):
     logger.info("Reply KB: ➖ Удалить город — user=%s", message.from_user.id)
-    cities = await repo.get_weather_cities(message.chat.id)
+    cities = await weather_repo.get_weather_cities(message.chat.id)
     if not cities:
         await message.answer("Нет добавленных городов.", reply_markup=kb_weather())
         return
@@ -375,7 +384,7 @@ _MEDIA_LABELS = {
 async def handle_quote_category(message: Message):
     logger.info("Reply KB: quote category '%s' — user=%s", message.text, message.from_user.id)
     category = _QUOTE_CATEGORY_MAP[message.text]
-    quote = await repo.get_random_quote(message.chat.id, category=category)
+    quote = await quotes_repo.get_random_quote(message.chat.id, category=category)
     if not quote:
         await message.answer(f"💬 Нет цитат в разделе «{message.text}».", reply_markup=kb_quotes())
         return
@@ -395,7 +404,7 @@ async def handle_quote_category(message: Message):
 @router.message(F.text == "📊 Топ авторов")
 async def handle_quote_top_authors(message: Message):
     logger.info("Reply KB: 📊 Топ авторов — user=%s", message.from_user.id)
-    counts = await repo.get_quote_counts(message.chat.id)
+    counts = await quotes_repo.get_quote_counts(message.chat.id)
     if not counts:
         await message.answer("💬 Нет сохранённых цитат.", reply_markup=kb_quotes())
         return
@@ -414,11 +423,11 @@ async def handle_my_profile(message: Message):
     logger.info("Reply KB: 👤 Мой профиль — user=%s", message.from_user.id)
     chat_id = message.chat.id
     user_id = message.from_user.id
-    cactus = await repo.get_cactus(chat_id, user_id)
-    cat = await repo.get_cat(chat_id, user_id)
-    duel_stats = await repo.get_duel_stats(chat_id, user_id)
-    roulette_survived = await repo.get_roulette_survival_count(chat_id, user_id)
-    reactions_received = await repo.get_my_reactions_count(chat_id, user_id)
+    cactus = await cactus_repo.get_cactus(chat_id, user_id)
+    cat = await cat_repo.get_cat(chat_id, user_id)
+    duel_stats = await duels_repo.get_duel_stats(chat_id, user_id)
+    roulette_survived = await roulette_repo.get_roulette_survival_count(chat_id, user_id)
+    reactions_received = await reactions_repo.get_my_reactions_count(chat_id, user_id)
     text = (
         f"👤 <b>Статистика {message.from_user.first_name}</b>\n\n"
         f"🌵 Кактус: {cactus['height_cm']} см ({cactus['total_plays']} поливов)\n"
@@ -434,9 +443,9 @@ async def handle_my_profile(message: Message):
 async def handle_leaderboard(message: Message):
     logger.info("Reply KB: 🏆 Таблица лидеров — user=%s", message.from_user.id)
     chat_id = message.chat.id
-    cactus_top = await repo.get_cactus_top(chat_id, 5)
-    cat_top = await repo.get_cat_top(chat_id, 5)
-    duel_top = await repo.get_duel_top(chat_id, 5)
+    cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
+    cat_top = await cat_repo.get_cat_top(chat_id, 5)
+    duel_top = await duels_repo.get_duel_top(chat_id, 5)
 
     def fmt_list(items, val_key, unit):
         if not items:

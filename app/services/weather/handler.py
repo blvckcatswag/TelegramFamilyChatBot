@@ -4,7 +4,10 @@ from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from app.db import repositories as repo
+
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import users as users_repo
+from app.db.repositories import weather as weather_repo
 from app.config import settings as cfg
 from app.bot.keyboards import weather_menu_kb, weather_cities_delete_kb, back_to_menu_kb
 from app.utils.helpers import safe_edit_text, safe_edit_reply_markup
@@ -61,7 +64,7 @@ async def fetch_weather(city: str) -> str | None:
 
 
 async def get_weather_for_chat(chat_id: int) -> str:
-    cities = await repo.get_weather_cities(chat_id)
+    cities = await weather_repo.get_weather_cities(chat_id)
     if not cities:
         return "⛅ Нет городов. Добавь через /city_add"
 
@@ -99,7 +102,7 @@ async def cmd_city_add(message: Message):
     if "\n" in city or not _is_valid_city(city):
         await message.answer("❌ Некорректное название города. Только буквы, цифры, пробелы и дефисы (макс. 50 символов).")
         return
-    ok = await repo.add_weather_city(message.chat.id, city)
+    ok = await weather_repo.add_weather_city(message.chat.id, city)
     if ok:
         await message.answer(f"✅ Город <b>{city}</b> добавлен!", parse_mode="HTML")
     else:
@@ -113,7 +116,7 @@ async def cmd_city_del(message: Message):
         await message.answer("Использование: /city_del Название города")
         return
     city = args[1].strip()
-    await repo.remove_weather_city(message.chat.id, city)
+    await weather_repo.remove_weather_city(message.chat.id, city)
     await message.answer(f"✅ Город <b>{city}</b> удалён.", parse_mode="HTML")
 
 
@@ -122,7 +125,7 @@ async def cmd_weather_time(message: Message):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    role = await repo.get_user_role(user_id, chat_id)
+    role = await users_repo.get_user_role(user_id, chat_id)
     if role != "owner" and user_id != cfg.SUPERADMIN_ID:
         await message.answer("⛔ Только для OWNER!")
         return
@@ -141,7 +144,7 @@ async def cmd_weather_time(message: Message):
         await message.answer("❌ Неверный формат. Используй HH:MM")
         return
 
-    await repo.update_setting(chat_id, "weather_time", time_str)
+    await settings_repo.update_setting(chat_id, "weather_time", time_str)
     await message.answer(f"✅ Время рассылки погоды: <b>{time_str}</b>", parse_mode="HTML")
 
 
@@ -162,7 +165,7 @@ async def process_add_city(message: Message, state: FSMContext):
         await message.answer("❌ Некорректное название города (макс. 50 символов).\nПопробуй ещё раз:")
         return
     await state.clear()
-    ok = await repo.add_weather_city(message.chat.id, city)
+    ok = await weather_repo.add_weather_city(message.chat.id, city)
     if ok:
         await message.answer(f"✅ Город <b>{city}</b> добавлен!", parse_mode="HTML",
                              reply_markup=weather_menu_kb())
@@ -172,7 +175,7 @@ async def process_add_city(message: Message, state: FSMContext):
 
 @router.callback_query(F.data == "weather:del_city")
 async def cb_weather_del_city(callback: CallbackQuery):
-    cities = await repo.get_weather_cities(callback.message.chat.id)
+    cities = await weather_repo.get_weather_cities(callback.message.chat.id)
     if not cities:
         await safe_edit_text(callback.message, "Нет городов.", reply_markup=weather_menu_kb())
         await callback.answer()
@@ -187,8 +190,8 @@ async def cb_weather_del_city(callback: CallbackQuery):
 @router.callback_query(F.data.startswith("weather:remove:"))
 async def cb_weather_remove_city(callback: CallbackQuery):
     city = callback.data.split(":", 2)[2]
-    await repo.remove_weather_city(callback.message.chat.id, city)
-    cities = await repo.get_weather_cities(callback.message.chat.id)
+    await weather_repo.remove_weather_city(callback.message.chat.id, city)
+    cities = await weather_repo.get_weather_cities(callback.message.chat.id)
     if not cities:
         await safe_edit_text(callback.message, "✅ Все города удалены.", reply_markup=weather_menu_kb())
     else:

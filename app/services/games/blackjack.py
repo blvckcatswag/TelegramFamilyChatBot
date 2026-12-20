@@ -7,7 +7,9 @@ from aiogram.types import (
     Message, CallbackQuery,
     InlineKeyboardMarkup, InlineKeyboardButton,
 )
-from app.db import repositories as repo
+
+from app.db.repositories import blackjack as blackjack_repo
+from app.db.repositories import settings as settings_repo
 from app.utils.helpers import safe_edit_text
 from app.texts import (
     BJ_BALANCE_ZERO, BJ_WEEKLY_CLAIMED, BJ_WEEKLY_COOLDOWN,
@@ -191,7 +193,7 @@ async def _finish(game: BlackjackGame, outcome: str, result_line: str):
     else:
         delta = 0
 
-    new_balance = await repo.update_blackjack_balance(game.chat_id, game.user_id, delta, outcome)
+    new_balance = await blackjack_repo.update_blackjack_balance(game.chat_id, game.user_id, delta, outcome)
 
     sign = "+" if delta > 0 else ""
     text = (
@@ -233,7 +235,7 @@ async def _start_round(chat_id: int, user_id: int, bot: Bot, msg_id: int, stake:
             await _finish(game, "win", BJ_NATURAL)
         return
 
-    profile = await repo.get_blackjack_profile(chat_id, user_id)
+    profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
     can_double = profile["balance"] >= stake * 2  # need enough for both the original bet and the double
     text = _game_text(game, dealer_hidden=True)
     try:
@@ -251,7 +253,7 @@ async def _start_round(chat_id: int, user_id: int, bot: Bot, msg_id: int, stake:
 
 async def _send_lobby(chat_id: int, user_id: int, bot: Bot, send_fn):
     """Show stake selection or zero-balance message."""
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         return GAMES_DISABLED, None
 
@@ -259,7 +261,7 @@ async def _send_lobby(chat_id: int, user_id: int, bot: Bot, send_fn):
     if key in _games:
         return "🃏 У тебя уже идёт игра! Доиграй сначала.", None
 
-    profile = await repo.get_blackjack_profile(chat_id, user_id)
+    profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
     if profile["balance"] <= 0:
         return BJ_BALANCE_ZERO, _borrow_kb()
 
@@ -277,7 +279,7 @@ async def cmd_blackjack(message: Message, bot: Bot):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await message.answer(GAMES_DISABLED)
         return
@@ -287,7 +289,7 @@ async def cmd_blackjack(message: Message, bot: Bot):
         await message.answer("🃏 У тебя уже идёт игра! Доиграй сначала.")
         return
 
-    profile = await repo.get_blackjack_profile(chat_id, user_id)
+    profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
     if profile["balance"] <= 0:
         await message.answer(BJ_BALANCE_ZERO, reply_markup=_borrow_kb())
         return
@@ -315,7 +317,7 @@ async def cb_blackjack_menu(callback: CallbackQuery, bot: Bot):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
         await callback.answer(GAMES_DISABLED, show_alert=True)
         return
@@ -325,7 +327,7 @@ async def cb_blackjack_menu(callback: CallbackQuery, bot: Bot):
         await callback.answer("🃏 У тебя уже идёт игра!", show_alert=True)
         return
 
-    profile = await repo.get_blackjack_profile(chat_id, user_id)
+    profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
     if profile["balance"] <= 0:
         await safe_edit_text(callback.message, BJ_BALANCE_ZERO,
                              reply_markup=_borrow_kb(), parse_mode="HTML")
@@ -363,7 +365,7 @@ async def cb_stake(callback: CallbackQuery, bot: Bot):
 
     try:
         stake = int(callback.data.split(":")[2])
-        profile = await repo.get_blackjack_profile(chat_id, user_id)
+        profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
 
         if profile["balance"] < stake:
             await callback.answer("Недостаточно кредитов!", show_alert=True)
@@ -466,7 +468,7 @@ async def cb_double_down(callback: CallbackQuery, bot: Bot):
         return
 
     try:
-        profile = await repo.get_blackjack_profile(chat_id, user_id)
+        profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
         if profile["balance"] < game.stake * 2:
             await callback.answer("Недостаточно кредитов для удвоения.", show_alert=True)
             return
@@ -517,7 +519,7 @@ async def cb_borrow(callback: CallbackQuery):
             await callback.answer(BJ_LOAN_ALREADY_PENDING, show_alert=True)
             return
 
-        lenders = await repo.get_blackjack_lenders(chat_id, exclude_user_id=user_id, min_balance=LOAN_AMOUNT)
+        lenders = await blackjack_repo.get_blackjack_lenders(chat_id, exclude_user_id=user_id, min_balance=LOAN_AMOUNT)
         if not lenders:
             await callback.answer(BJ_NO_LENDERS, show_alert=True)
             return
@@ -622,7 +624,7 @@ async def cb_loan_accept(callback: CallbackQuery, bot: Bot):
 
     try:
         lender_name = callback.from_user.first_name or callback.from_user.username or "Кто-то"
-        ok = await repo.transfer_blackjack_credits(chat_id, lender_id, requester_id, LOAN_AMOUNT)
+        ok = await blackjack_repo.transfer_blackjack_credits(chat_id, lender_id, requester_id, LOAN_AMOUNT)
         if not ok:
             await callback.answer(BJ_LOAN_NO_FUNDS, show_alert=True)
             _pending_loans[loan_key] = loan  # put back
@@ -702,9 +704,9 @@ async def cb_loan_decline(callback: CallbackQuery, bot: Bot):
 async def cmd_weekly(message: Message):
     chat_id = message.chat.id
     user_id = message.from_user.id
-    result = await repo.claim_weekly_credits(chat_id, user_id)
+    result = await blackjack_repo.claim_weekly_credits(chat_id, user_id)
     if result is True:
-        profile = await repo.get_blackjack_profile(chat_id, user_id)
+        profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
         await message.answer(BJ_WEEKLY_CLAIMED.format(balance=profile["balance"]))
     else:
         next_time = result.strftime("%d.%m в %H:%M")
@@ -713,7 +715,7 @@ async def cmd_weekly(message: Message):
 
 @router.message(Command("balance"))
 async def cmd_balance(message: Message):
-    profile = await repo.get_blackjack_profile(message.chat.id, message.from_user.id)
+    profile = await blackjack_repo.get_blackjack_profile(message.chat.id, message.from_user.id)
     wr = _win_rate(profile)
     await message.answer(
         f"💰 <b>Твой баланс</b>\n\n"
@@ -727,7 +729,7 @@ async def cmd_balance(message: Message):
 @router.message(Command("top_blackjack"))
 async def cmd_top_blackjack(message: Message):
     chat_id = message.chat.id
-    top = await repo.get_blackjack_top(chat_id, 10)
+    top = await blackjack_repo.get_blackjack_top(chat_id, 10)
     if not top:
         await message.answer("💰 Никто ещё не играл в блэкджек.")
         return

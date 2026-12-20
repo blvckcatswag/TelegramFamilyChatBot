@@ -4,7 +4,10 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, MessageReactionUpdated, ReactionTypeEmoji, ReactionTypePaid
 
-from app.db import repositories as repo
+from app.db.repositories import messages as messages_repo
+from app.db.repositories import quotes as quotes_repo
+from app.db.repositories import reactions as reactions_repo
+
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -41,7 +44,7 @@ async def on_reaction(event: MessageReactionUpdated):
     if not from_user_id:
         return
 
-    to_user_id = await repo.get_message_author(chat_id, message_id)
+    to_user_id = await messages_repo.get_message_author(chat_id, message_id)
 
     # Determine which emojis were newly added
     old_emojis = set()
@@ -57,7 +60,7 @@ async def on_reaction(event: MessageReactionUpdated):
         else:
             emoji = str(reaction)
 
-        await repo.save_reaction(
+        await reactions_repo.save_reaction(
             chat_id=chat_id,
             message_id=message_id,
             from_user_id=from_user_id,
@@ -72,7 +75,7 @@ async def on_reaction(event: MessageReactionUpdated):
 
 async def _try_save_quote(chat_id: int, message_id: int, saved_by_id: int, emoji: str):
     """Try to save a message as a quote based on a reaction."""
-    msg_data = await repo.get_message_data(chat_id, message_id)
+    msg_data = await quotes_repo.get_message_data(chat_id, message_id)
     if not msg_data:
         logger.debug("No message data for quote: chat=%s msg=%s", chat_id, message_id)
         return
@@ -92,7 +95,7 @@ async def _try_save_quote(chat_id: int, message_id: int, saved_by_id: int, emoji
         return
 
     category = QUOTE_TRIGGERS[emoji]
-    result = await repo.save_quote(
+    result = await quotes_repo.save_quote(
         chat_id=chat_id,
         author_id=author_id,
         saved_by_id=saved_by_id,
@@ -111,7 +114,7 @@ async def _try_save_quote(chat_id: int, message_id: int, saved_by_id: int, emoji
 
 @router.message(Command("top_reactions"))
 async def cmd_top_reactions(message: Message):
-    top = await repo.get_top_reactions(message.chat.id, 5)
+    top = await reactions_repo.get_top_reactions(message.chat.id, 5)
     if not top:
         await message.answer("👍 Нет реакций за этот месяц.")
         return
@@ -120,7 +123,7 @@ async def cmd_top_reactions(message: Message):
     for i, r in enumerate(top, 1):
         lines.append(f"{i}. {r['emoji']} — {r['cnt']} раз")
 
-    received = await repo.get_reactions_received_top(message.chat.id)
+    received = await reactions_repo.get_reactions_received_top(message.chat.id)
     if received:
         lines.append("\n<b>Кто получает больше всех:</b>")
         for i, r in enumerate(received[:5], 1):
@@ -132,7 +135,7 @@ async def cmd_top_reactions(message: Message):
 
 @router.message(Command("my_reactions"))
 async def cmd_my_reactions(message: Message):
-    count = await repo.get_my_reactions_count(message.chat.id, message.from_user.id)
+    count = await reactions_repo.get_my_reactions_count(message.chat.id, message.from_user.id)
     await message.answer(
         f"👍 <b>Твои реакции</b>\n\n"
         f"Твои сообщения получили: <b>{count}</b> реакций",

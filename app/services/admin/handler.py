@@ -4,7 +4,10 @@ from html import escape
 from aiogram.filters import Command
 from aiogram.types import Message, ChatMemberUpdated
 from aiogram.filters import ChatMemberUpdatedFilter, IS_NOT_MEMBER, IS_MEMBER
-from app.db import repositories as repo
+
+from app.db.repositories import chats as chats_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import users as users_repo
 from app.config.settings import SUPERADMIN_ID
 from app.utils.reply_keyboards import kb_start
 
@@ -34,9 +37,9 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot):
 
     if event.chat.type not in ("group", "supergroup"):
         return
-    await repo.get_or_create_chat(chat_id, event.chat.title)
-    await repo.set_chat_active(chat_id, True)
-    await repo.get_or_create_user(
+    await chats_repo.get_or_create_chat(chat_id, event.chat.title)
+    await chats_repo.set_chat_active(chat_id, True)
+    await users_repo.get_or_create_user(
         adder_id, chat_id, event.from_user.username, event.from_user.first_name,
         last_name=event.from_user.last_name,
         language_code=event.from_user.language_code,
@@ -48,8 +51,8 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot):
         admins = []
     creator = next((member.user for member in admins if member.status == "creator"), None)
     if creator:
-        await repo.get_or_create_user(creator.id, chat_id, creator.username, creator.first_name)
-        await repo.assign_owner(chat_id, creator.id)
+        await users_repo.get_or_create_user(creator.id, chat_id, creator.username, creator.first_name)
+        await users_repo.assign_owner(chat_id, creator.id)
 
     try:
         await bot.send_message(chat_id, WELCOME_MESSAGE, reply_markup=kb_start(), parse_mode="HTML")
@@ -59,7 +62,7 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot):
 
 @router.my_chat_member(ChatMemberUpdatedFilter(IS_MEMBER >> IS_NOT_MEMBER))
 async def on_bot_removed(event: ChatMemberUpdated):
-    await repo.set_chat_active(event.chat.id, False)
+    await chats_repo.set_chat_active(event.chat.id, False)
 
 
 # ──────────────────── Transfer ownership ────────────────────
@@ -69,7 +72,7 @@ async def cmd_transfer_owner(message: Message):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    role = await repo.get_user_role(user_id, chat_id)
+    role = await users_repo.get_user_role(user_id, chat_id)
     if role != "owner" and user_id != SUPERADMIN_ID:
         await message.answer("⛔ Только для OWNER!")
         return
@@ -82,13 +85,13 @@ async def cmd_transfer_owner(message: Message):
     if new_owner.is_bot or message.reply_to_message.sender_chat:
         await message.answer("Выберите пользователя, а не бота или канал.")
         return
-    await repo.get_or_create_user(
+    await users_repo.get_or_create_user(
         new_owner.id, chat_id, new_owner.username, new_owner.first_name,
         last_name=new_owner.last_name,
         language_code=new_owner.language_code,
         is_premium=bool(new_owner.is_premium),
     )
-    if not await repo.assign_owner(chat_id, new_owner.id, actor_id=user_id,
+    if not await users_repo.assign_owner(chat_id, new_owner.id, actor_id=user_id,
                                    override=user_id == SUPERADMIN_ID):
         await message.answer("Не удалось передать права. Проверьте текущего владельца.")
         return
@@ -106,8 +109,8 @@ async def cmd_admin_stats(message: Message):
     if not is_superadmin(message.from_user.id):
         return
 
-    chat_count = await repo.get_chat_count()
-    user_count = await repo.get_user_count()
+    chat_count = await chats_repo.get_chat_count()
+    user_count = await users_repo.get_user_count()
 
     await message.answer(
         f"📊 <b>SUPERADMIN Статистика</b>\n\n"
@@ -129,7 +132,7 @@ async def cmd_admin_broadcast(message: Message, bot: Bot):
         return
 
     text = args[1]
-    chats = await repo.get_all_active_chats()
+    chats = await chats_repo.get_all_active_chats()
     sent = 0
     failed = 0
 
@@ -159,7 +162,7 @@ async def cmd_admin_ban(message: Message):
         await message.answer("❌ Неверный chat_id")
         return
 
-    await repo.set_chat_banned(target_chat_id, True)
+    await chats_repo.set_chat_banned(target_chat_id, True)
     await message.answer(f"⛔ Чат {target_chat_id} заблокирован.")
 
 
@@ -179,7 +182,7 @@ async def cmd_admin_unban(message: Message):
         await message.answer("❌ Неверный chat_id")
         return
 
-    await repo.set_chat_banned(target_chat_id, False)
+    await chats_repo.set_chat_banned(target_chat_id, False)
     await message.answer(f"✅ Чат {target_chat_id} разблокирован.")
 
 
@@ -208,9 +211,9 @@ async def cmd_admin_chat(message: Message):
         return
 
     users = await db.fetch('SELECT * FROM "User" WHERE chat_id=$1', target_chat_id)
-    settings = await repo.get_settings(target_chat_id)
+    settings = await settings_repo.get_settings(target_chat_id)
 
-    settings = await repo.get_settings(target_chat_id)
+    settings = await settings_repo.get_settings(target_chat_id)
 
     text = (
         f"💬 <b>Чат: {chat.get('title', 'N/A')}</b>\n"

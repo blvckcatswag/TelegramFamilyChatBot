@@ -5,11 +5,24 @@ from aiogram.filters import Command, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import default_state
 from aiogram.types import Message, CallbackQuery
+
+from app.db.repositories import blackjack as blackjack_repo
+from app.db.repositories import cactus as cactus_repo
+from app.db.repositories import cat as cat_repo
+from app.db.repositories import chats as chats_repo
+from app.db.repositories import duels as duels_repo
+from app.db.repositories import home as home_repo
+from app.db.repositories import reactions as reactions_repo
+from app.db.repositories import reminders as reminders_repo
+from app.db.repositories import roulette as roulette_repo
+from app.db.repositories import settings as settings_repo
+from app.db.repositories import users as users_repo
+from app.db.repositories import weather as weather_repo
 from app.bot.keyboards import (
     main_menu_kb, games_menu_kb, reminders_menu_kb, weather_menu_kb,
     quotes_menu_kb, stats_menu_kb, settings_kb, back_to_menu_kb,
 )
-from app.db import repositories as repo
+
 from app.utils.helpers import mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
 from app.config.settings import SUPERADMIN_ID
 from app.utils.reply_keyboards import kb_start
@@ -62,7 +75,7 @@ async def on_migrate_to_chat_id(message: Message) -> None:
     new_chat_id = message.migrate_to_chat_id
     logger.info("Received migrate_to_chat_id: %s -> %s", old_chat_id, new_chat_id)
     try:
-        await repo.migrate_chat(old_chat_id, new_chat_id)
+        await chats_repo.migrate_chat(old_chat_id, new_chat_id)
         logger.info("Chat migration complete: %s -> %s", old_chat_id, new_chat_id)
     except Exception:
         logger.exception("Failed to migrate chat %s -> %s", old_chat_id, new_chat_id)
@@ -100,10 +113,10 @@ async def cmd_help(message: Message):
 @router.message(Command("status"))
 async def cmd_status(message: Message):
     chat_id = message.chat.id
-    settings = await repo.get_settings(chat_id)
-    cities = await repo.get_weather_cities(chat_id)
-    reminders = await repo.get_active_reminders(chat_id)
-    home = await repo.get_home_order(chat_id)
+    settings = await settings_repo.get_settings(chat_id)
+    cities = await weather_repo.get_weather_cities(chat_id)
+    reminders = await reminders_repo.get_active_reminders(chat_id)
+    home = await home_repo.get_home_order(chat_id)
 
     modules = []
     for key, label in [
@@ -135,12 +148,12 @@ async def cmd_mystats(message: Message):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    cactus = await repo.get_cactus(chat_id, user_id)
-    cat = await repo.get_cat(chat_id, user_id)
-    duel_stats = await repo.get_duel_stats(chat_id, user_id)
-    roulette_survived = await repo.get_roulette_survival_count(chat_id, user_id)
-    reactions_received = await repo.get_my_reactions_count(chat_id, user_id)
-    bj = await repo.get_blackjack_profile(chat_id, user_id)
+    cactus = await cactus_repo.get_cactus(chat_id, user_id)
+    cat = await cat_repo.get_cat(chat_id, user_id)
+    duel_stats = await duels_repo.get_duel_stats(chat_id, user_id)
+    roulette_survived = await roulette_repo.get_roulette_survival_count(chat_id, user_id)
+    reactions_received = await reactions_repo.get_my_reactions_count(chat_id, user_id)
+    bj = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
 
     text = (
         f"👤 <b>Статистика {message.from_user.first_name}</b>\n\n"
@@ -158,9 +171,9 @@ async def cmd_mystats(message: Message):
 async def cmd_top(message: Message):
     chat_id = message.chat.id
 
-    cactus_top = await repo.get_cactus_top(chat_id, 5)
-    cat_top = await repo.get_cat_top(chat_id, 5)
-    duel_top = await repo.get_duel_top(chat_id, 5)
+    cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
+    cat_top = await cat_repo.get_cat_top(chat_id, 5)
+    duel_top = await duels_repo.get_duel_top(chat_id, 5)
 
     def fmt_list(items, val_key, unit):
         if not items:
@@ -247,12 +260,12 @@ async def cb_menu_settings(callback: CallbackQuery):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    role = await repo.get_user_role(user_id, chat_id)
+    role = await users_repo.get_user_role(user_id, chat_id)
     if role != "owner" and user_id != SUPERADMIN_ID:
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
 
-    settings = await repo.get_settings(chat_id)
+    settings = await settings_repo.get_settings(chat_id)
     await safe_edit_text(callback.message, 
         "⚙️ <b>Настройки</b>\nНажми для переключения:",
         reply_markup=settings_kb(settings), parse_mode="HTML",
@@ -265,17 +278,17 @@ async def cb_toggle_setting(callback: CallbackQuery):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    role = await repo.get_user_role(user_id, chat_id)
+    role = await users_repo.get_user_role(user_id, chat_id)
     if role != "owner" and user_id != SUPERADMIN_ID:
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
 
     key = callback.data.split(":")[1]
-    settings = await repo.get_settings(chat_id)
+    settings = await settings_repo.get_settings(chat_id)
     new_val = not bool(settings.get(key))
-    await repo.update_setting(chat_id, key, new_val)
+    await settings_repo.update_setting(chat_id, key, new_val)
 
-    settings = await repo.get_settings(chat_id)
+    settings = await settings_repo.get_settings(chat_id)
     await safe_edit_reply_markup(callback.message, reply_markup=settings_kb(settings))
     await callback.answer("✅ Изменено")
 
@@ -285,11 +298,11 @@ async def cb_stats_my(callback: CallbackQuery):
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
-    cactus = await repo.get_cactus(chat_id, user_id)
-    cat = await repo.get_cat(chat_id, user_id)
-    duel_stats = await repo.get_duel_stats(chat_id, user_id)
-    roulette_survived = await repo.get_roulette_survival_count(chat_id, user_id)
-    reactions_received = await repo.get_my_reactions_count(chat_id, user_id)
+    cactus = await cactus_repo.get_cactus(chat_id, user_id)
+    cat = await cat_repo.get_cat(chat_id, user_id)
+    duel_stats = await duels_repo.get_duel_stats(chat_id, user_id)
+    roulette_survived = await roulette_repo.get_roulette_survival_count(chat_id, user_id)
+    reactions_received = await reactions_repo.get_my_reactions_count(chat_id, user_id)
 
     text = (
         f"👤 <b>Статистика {callback.from_user.first_name}</b>\n\n"
@@ -307,9 +320,9 @@ async def cb_stats_my(callback: CallbackQuery):
 async def cb_stats_top(callback: CallbackQuery):
     chat_id = callback.message.chat.id
 
-    cactus_top = await repo.get_cactus_top(chat_id, 5)
-    cat_top = await repo.get_cat_top(chat_id, 5)
-    duel_top = await repo.get_duel_top(chat_id, 5)
+    cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
+    cat_top = await cat_repo.get_cat_top(chat_id, 5)
+    duel_top = await duels_repo.get_duel_top(chat_id, 5)
 
     def fmt_list(items, val_key, unit):
         if not items:

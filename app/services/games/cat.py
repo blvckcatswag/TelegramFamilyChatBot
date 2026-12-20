@@ -3,7 +3,11 @@ import random
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
-from app.db import repositories as repo
+
+from app.db.repositories import cactus as cactus_repo
+from app.db.repositories import cat as cat_repo
+from app.db.repositories import home as home_repo
+from app.db.repositories import settings as settings_repo
 from app.config import settings as cfg
 from app.utils.helpers import today_str, progress_bar, safe_edit_text
 from app.texts import (
@@ -37,7 +41,7 @@ def _affinity_bar(affinity: int) -> str:
 
 
 async def _check_games_enabled(chat_id: int) -> bool:
-    s = await repo.get_settings(chat_id)
+    s = await settings_repo.get_settings(chat_id)
     return bool(s.get("games_enabled"))
 
 
@@ -46,7 +50,7 @@ async def _build_cat_response(chat_id: int, user_id: int, bot: Bot, action: str)
     if not await _check_games_enabled(chat_id):
         return GAMES_DISABLED
 
-    cat = await repo.get_cat(chat_id, user_id)
+    cat = await cat_repo.get_cat(chat_id, user_id)
     today = today_str()
     affinity = cat.get("affinity", 25) or 25
     actions_today = cat.get("actions_today", 0) or 0
@@ -67,15 +71,15 @@ async def _build_cat_response(chat_id: int, user_id: int, bot: Bot, action: str)
 
     # Easter egg check (very rare)
     if random.random() < cfg.CAT_CACTUS_EASTER_EGG_CHANCE:
-        cactus = await repo.get_cactus(chat_id, user_id)
+        cactus = await cactus_repo.get_cactus(chat_id, user_id)
         new_height = max(0, cactus["height_cm"] - 3)
-        await repo.update_cactus(chat_id, user_id, new_height, today)
+        await cactus_repo.update_cactus(chat_id, user_id, new_height, today)
         new_mood = cat["mood_score"] - 5
         new_affinity = max(0, affinity - 5)
-        await repo.update_cat(chat_id, user_id, new_mood, today,
+        await cat_repo.update_cat(chat_id, user_id, new_mood, today,
                               affinity=new_affinity, action_field=cooldown_field,
                               actions_today=actions_today)
-        await repo.update_home_order(chat_id, -10)
+        await home_repo.update_home_order(chat_id, -10)
         return CAT_EASTER_EGG
 
     # Low affinity negative events (<19%)
@@ -84,11 +88,11 @@ async def _build_cat_response(chat_id: int, user_id: int, bot: Bot, action: str)
         new_mood = cat["mood_score"] - 2
 
         if "кактус" in event.lower():
-            await repo.reset_cactus(chat_id, user_id)
+            await cactus_repo.reset_cactus(chat_id, user_id)
 
         delta = random.randint(2, 5)
-        new_order = await repo.update_home_order(chat_id, -delta)
-        await repo.update_cat(chat_id, user_id, new_mood, today,
+        new_order = await home_repo.update_home_order(chat_id, -delta)
+        await cat_repo.update_cat(chat_id, user_id, new_mood, today,
                               affinity=affinity, action_field=cooldown_field,
                               actions_today=actions_today)
         text = f"{event}\n🏠 Порядок: -{delta} ({progress_bar(new_order)})"
@@ -108,13 +112,13 @@ async def _build_cat_response(chat_id: int, user_id: int, bot: Bot, action: str)
     roll = random.random()
     if roll < positive_chance:
         new_mood = cat["mood_score"] + 2
-        await repo.update_cat(chat_id, user_id, new_mood, today,
+        await cat_repo.update_cat(chat_id, user_id, new_mood, today,
                               affinity=new_affinity, action_field=cooldown_field,
                               actions_today=actions_today)
         text = f"🐈 {random.choice(action_done_texts)}"
         text += f"\n😺 +2 настроения"
     elif roll < positive_chance + cfg.CAT_NEUTRAL_CHANCE:
-        await repo.update_cat(chat_id, user_id, cat["mood_score"], today,
+        await cat_repo.update_cat(chat_id, user_id, cat["mood_score"], today,
                               affinity=new_affinity, action_field=cooldown_field,
                               actions_today=actions_today)
         text = random.choice(CAT_NEUTRAL)
@@ -122,10 +126,10 @@ async def _build_cat_response(chat_id: int, user_id: int, bot: Bot, action: str)
         delta = random.randint(1, 3)
         new_mood = cat["mood_score"] - 1
         new_affinity = max(0, affinity + 1)
-        await repo.update_cat(chat_id, user_id, new_mood, today,
+        await cat_repo.update_cat(chat_id, user_id, new_mood, today,
                               affinity=new_affinity, action_field=cooldown_field,
                               actions_today=actions_today)
-        new_order = await repo.update_home_order(chat_id, -delta)
+        new_order = await home_repo.update_home_order(chat_id, -delta)
         text = random.choice(CAT_NEGATIVE)
         text += f"\n🏠 Порядок: -{delta} ({progress_bar(new_order)})"
 
@@ -195,5 +199,3 @@ async def cb_cat_pet(callback: CallbackQuery, bot: Bot):
 @router.callback_query(F.data == "game:cat_play")
 async def cb_cat_play(callback: CallbackQuery, bot: Bot):
     await _edit_cat(callback, bot, "play")
-
-
