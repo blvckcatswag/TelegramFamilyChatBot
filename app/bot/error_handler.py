@@ -2,6 +2,7 @@ import logging
 import traceback
 from html import escape
 
+import sentry_sdk
 from aiogram import Bot, Router
 from aiogram.exceptions import TelegramMigrateToChat
 from aiogram.types import ErrorEvent
@@ -39,7 +40,9 @@ async def global_error_handler(event: ErrorEvent, bot: Bot) -> None:
     frames = traceback.extract_tb(exc.__traceback__)
     locations = [f"{frame.name}:{frame.lineno}" for frame in frames[-10:]]
     summary = "\n".join([type(exc).__name__, *locations])
-    logger.error("Unhandled exception: %s", summary)
+    # Передаём исключение напрямую. exc_info в локальном логе раскрыл бы текст сообщения.
+    sentry_sdk.capture_exception(exc)
+    logger.warning("Unhandled exception: %s", summary)
     if not cfg.SUPERADMIN_ID:
         return
 

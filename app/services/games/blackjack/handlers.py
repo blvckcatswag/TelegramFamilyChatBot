@@ -1,6 +1,7 @@
 import logging
 from asyncio import sleep
 
+import sentry_sdk
 from aiogram import Bot, F, Router
 from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import Command
@@ -48,6 +49,7 @@ async def _display(message: Message, callback: CallbackQuery | None,
                           if retry else f"Пауза Telegram. Попробуй снова через {delay} с.")
                 await _ack(callback, notice)
             if not retry:
+                sentry_sdk.capture_exception(exc, level="warning")
                 logger.warning("Лимит Telegram в блэкджеке, пауза %s с", delay)
                 return None
             remaining -= delay
