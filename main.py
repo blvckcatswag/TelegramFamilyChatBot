@@ -1,4 +1,5 @@
 import asyncio
+from functools import partial
 from contextlib import asynccontextmanager
 import logging
 from aiogram import Bot, Dispatcher
@@ -19,7 +20,11 @@ from app.services.games.cactus import router as cactus_router
 from app.services.games.cat import router as cat_router
 from app.services.games.duel import router as duel_router
 from app.services.games.roulette import router as roulette_router
-from app.services.games.blackjack import router as blackjack_router
+from app.services.games.blackjack.routes import router as blackjack_router
+from app.services.games.blackjack.handlers import show_timeout
+from app.services.games.blackjack.loans import Loans
+from app.services.games.blackjack.service import BlackjackService
+from app.db.repositories import blackjack as blackjack_accounts
 from app.services.games.home import router as home_router
 from app.services.reminders.handler import router as reminders_router
 from app.services.reminders.service import ReminderService
@@ -141,9 +146,10 @@ async def main():
 async def run_bot(bot: Bot):
     scheduler = create_scheduler(cfg.DATABASE_URL)
     timers = Timers(scheduler)
+    blackjack = BlackjackService(blackjack_accounts, partial(show_timeout, bot))
     dp = Dispatcher(
         storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, timers),
-        roulette_timers=timers,
+        roulette_timers=timers, blackjack=blackjack, loans=Loans(),
     )
 
     # Register middleware
@@ -201,6 +207,7 @@ async def run_bot(bot: Bot):
         logger.info("Scheduler started.")
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
+        await blackjack.close()
         if scheduler.running:
             scheduler.shutdown()
         await close_db()

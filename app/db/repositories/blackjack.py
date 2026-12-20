@@ -15,9 +15,9 @@ async def get_blackjack_profile(chat_id: int, user_id: int) -> dict:
             "INSERT INTO BlackjackProfile(chat_id, user_id) VALUES($1, $2) ON CONFLICT DO NOTHING",
             chat_id, user_id,
         )
-        return {"chat_id": chat_id, "user_id": user_id, "balance": 5000,
-                "total_games": 0, "wins": 0, "losses": 0, "draws": 0,
-                "max_balance": 5000, "last_weekly": None}
+        row = await db.fetchrow(
+            "SELECT * FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2", chat_id, user_id
+        )
     return row
 
 
@@ -25,7 +25,7 @@ async def update_blackjack_balance(chat_id: int, user_id: int, delta: int, outco
     """outcome: 'win' | 'loss' | 'draw'. Atomic SQL update."""
     db = await database.get_db()
     await get_blackjack_profile(chat_id, user_id)  # ensure row exists
-    await db.execute(
+    return await db.write_returning(
         """UPDATE BlackjackProfile
            SET balance = GREATEST(0, balance + $1),
                max_balance = GREATEST(max_balance, GREATEST(0, balance + $1)),
@@ -33,38 +33,42 @@ async def update_blackjack_balance(chat_id: int, user_id: int, delta: int, outco
                wins = wins + $2,
                losses = losses + $3,
                draws = draws + $4
-           WHERE chat_id = $5 AND user_id = $6""",
+           WHERE chat_id = $5 AND user_id = $6 RETURNING balance""",
         delta,
         1 if outcome == "win" else 0,
         1 if outcome == "loss" else 0,
         1 if outcome == "draw" else 0,
         chat_id, user_id,
     )
-    row = await db.fetchrow(
-        "SELECT balance FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2",
-        chat_id, user_id,
-    )
-    return row["balance"]
 
 
-async def claim_weekly_credits(chat_id: int, user_id: int):
-    """Returns True if credits were given, or datetime of next available claim."""
+async def claim_weekly_credits(chat_id: int, user_id: int) -> bool | datetime:
+    """Serialize claims on the profile row (SQLite uses BEGIN IMMEDIATE)."""
     db = await database.get_db()
-    profile = await get_blackjack_profile(chat_id, user_id)
-    last = profile.get("last_weekly")
-    if last:
-        last_dt = datetime.fromisoformat(last)
-        if last_dt.tzinfo is None:
-            last_dt = last_dt.replace(tzinfo=KYIV_TZ)
-        next_dt = last_dt + timedelta(days=7)
-        if now_kyiv() < next_dt:
-            return next_dt
-    await db.execute(
-        """UPDATE BlackjackProfile SET balance=balance+5000, last_weekly=$1
-           WHERE chat_id=$2 AND user_id=$3""",
-        now_kyiv().isoformat(), chat_id, user_id,
-    )
-    return True
+    async with db.transaction() as conn:
+        await conn.execute(
+            "INSERT INTO BlackjackProfile(chat_id, user_id) VALUES($1, $2) ON CONFLICT DO NOTHING",
+            chat_id, user_id,
+        )
+        query = "SELECT last_weekly FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"
+        if db.is_postgres:
+            query += " FOR UPDATE"
+        last = await conn.fetchval(query, chat_id, user_id)
+        now = now_kyiv()
+        if last:
+            last_dt = datetime.fromisoformat(last)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=KYIV_TZ)
+            next_dt = last_dt + timedelta(days=7)
+            if now < next_dt:
+                return next_dt
+        await conn.execute(
+            """UPDATE BlackjackProfile SET balance=balance+5000, last_weekly=$1,
+                      max_balance=GREATEST(max_balance, balance+5000)
+               WHERE chat_id=$2 AND user_id=$3""",
+            now.isoformat(), chat_id, user_id,
+        )
+        return True
 
 
 async def get_blackjack_top(chat_id: int, limit: int = 5) -> list[dict]:
@@ -94,19 +98,31 @@ async def get_blackjack_lenders(chat_id: int, exclude_user_id: int, min_balance:
 
 
 async def transfer_blackjack_credits(chat_id: int, from_user_id: int, to_user_id: int, amount: int) -> bool:
-    """Transfer credits from lender to borrower. Returns False if lender has insufficient funds."""
-    db = await database.get_db()
-    lender = await get_blackjack_profile(chat_id, from_user_id)
-    if lender["balance"] < amount:
+    """Commit the debit and credit together, including the insufficient funds check."""
+    if from_user_id == to_user_id or amount <= 0:
         return False
-    await db.execute(
-        "UPDATE BlackjackProfile SET balance=balance-$1 WHERE chat_id=$2 AND user_id=$3",
-        amount, chat_id, from_user_id,
-    )
-    await db.execute(
-        """INSERT INTO BlackjackProfile(chat_id, user_id, balance)
-           VALUES($1, $2, $3)
-           ON CONFLICT(chat_id, user_id) DO UPDATE SET balance=BlackjackProfile.balance+$3""",
-        chat_id, to_user_id, amount,
-    )
-    return True
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        if db.is_postgres:
+            # Lock both profiles in stable order for simultaneous opposite transfers.
+            await conn.fetch(
+                """SELECT user_id FROM BlackjackProfile
+                   WHERE chat_id=$1 AND user_id IN ($2,$3) ORDER BY user_id FOR UPDATE""",
+                chat_id, from_user_id, to_user_id,
+            )
+        debited = await conn.fetchval(
+            """UPDATE BlackjackProfile SET balance=balance-$1
+               WHERE chat_id=$2 AND user_id=$3 AND balance >= $1 RETURNING user_id""",
+            amount, chat_id, from_user_id,
+        )
+        if debited is None:
+            return False
+        await conn.execute(
+            """INSERT INTO BlackjackProfile(chat_id, user_id, balance, max_balance)
+               VALUES($1, $2, $3, GREATEST(5000, $3))
+               ON CONFLICT(chat_id, user_id) DO UPDATE
+               SET balance=BlackjackProfile.balance+$3,
+                   max_balance=GREATEST(BlackjackProfile.max_balance, BlackjackProfile.balance+$3)""",
+            chat_id, to_user_id, amount,
+        )
+        return True

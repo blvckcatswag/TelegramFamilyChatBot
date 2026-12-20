@@ -44,7 +44,8 @@ from app.config.settings import SUPERADMIN_ID
 from app.services.reminders.service import ReminderService
 from app.services.games.roulette import RouletteTimers
 
-from app.services.games.blackjack import cmd_blackjack
+from app.services.games.blackjack.handlers import cmd_blackjack
+from app.services.games.blackjack.service import BlackjackService
 from app.services.games.cactus import play_cactus
 from app.services.games.cat import _send_cat
 from app.services.games.home import cmd_home, _do_home_action
@@ -245,9 +246,9 @@ async def handle_roulette(message: Message, bot: Bot, roulette_timers: RouletteT
 
 
 @router.message(F.text == "🃏 Блэкджек")
-async def handle_blackjack(message: Message, bot: Bot):
+async def handle_blackjack(message: Message, blackjack: BlackjackService):
     logger.info("Reply KB: 🃏 Блэкджек — user=%s", message.from_user.id)
-    await cmd_blackjack(message, bot)
+    await cmd_blackjack(message, blackjack)
 
 
 @router.message(F.text == "🧹 Порядок")
