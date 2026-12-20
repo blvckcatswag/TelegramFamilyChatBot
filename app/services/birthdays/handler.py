@@ -4,9 +4,9 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 
+from app.bot.keyboards import birthdays_menu_kb, birthday_delete_kb
+from app.services.access import AccessPolicy
 from app.db.repositories import birthdays as birthdays_repo
-from app.db.repositories import users as users_repo
-from app.config import settings as cfg
 from app.utils.helpers import parse_date, format_birthday_date, safe_edit_text
 
 
@@ -22,12 +22,11 @@ class BirthdayForm(StatesGroup):
 
 
 @router.message(Command("birthday_add"))
-async def cmd_birthday_add(message: Message):
+async def cmd_birthday_add(message: Message, access: AccessPolicy):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    role = await users_repo.get_user_role(user_id, chat_id)
-    if role != "owner" and user_id != cfg.SUPERADMIN_ID:
+    if not await access.can_manage_chat(user_id, chat_id):
         await message.answer("⛔ Только для OWNER!")
         return
 
@@ -62,10 +61,8 @@ async def cmd_birthday_add(message: Message):
 
 
 @router.message(Command("birthdays"))
-async def cmd_birthdays(message: Message):
-    from app.bot.keyboards import birthdays_menu_kb
-    role = await users_repo.get_user_role(message.from_user.id, message.chat.id)
-    is_owner = role == "owner" or message.from_user.id == cfg.SUPERADMIN_ID
+async def cmd_birthdays(message: Message, access: AccessPolicy):
+    is_owner = await access.can_manage_chat(message.from_user.id, message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(message.chat.id)
     if not birthdays:
         await message.answer("🎂 Нет дней рождения.", reply_markup=birthdays_menu_kb(is_owner))
@@ -79,10 +76,8 @@ async def cmd_birthdays(message: Message):
 # ──────────────────── Menu callbacks ────────────────────
 
 @router.callback_query(F.data == "menu:birthdays")
-async def cb_menu_birthdays(callback: CallbackQuery):
-    from app.bot.keyboards import birthdays_menu_kb
-    role = await users_repo.get_user_role(callback.from_user.id, callback.message.chat.id)
-    is_owner = role == "owner" or callback.from_user.id == cfg.SUPERADMIN_ID
+async def cb_menu_birthdays(callback: CallbackQuery, access: AccessPolicy):
+    is_owner = await access.can_manage_chat(callback.from_user.id, callback.message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(callback.message.chat.id)
     if not birthdays:
         await safe_edit_text(callback.message, "🎂 Нет дней рождения.", reply_markup=birthdays_menu_kb(is_owner))
@@ -95,10 +90,8 @@ async def cb_menu_birthdays(callback: CallbackQuery):
 
 
 @router.callback_query(F.data == "birthday:list")
-async def cb_birthday_list(callback: CallbackQuery):
-    from app.bot.keyboards import birthdays_menu_kb, birthday_delete_kb
-    role = await users_repo.get_user_role(callback.from_user.id, callback.message.chat.id)
-    is_owner = role == "owner" or callback.from_user.id == cfg.SUPERADMIN_ID
+async def cb_birthday_list(callback: CallbackQuery, access: AccessPolicy):
+    is_owner = await access.can_manage_chat(callback.from_user.id, callback.message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(callback.message.chat.id)
     if not birthdays:
         await safe_edit_text(callback.message, "🎂 Нет дней рождения.", reply_markup=birthdays_menu_kb(is_owner))
@@ -117,9 +110,8 @@ async def cb_birthday_list(callback: CallbackQuery):
 
 
 @router.callback_query(F.data == "birthday:add")
-async def cb_birthday_add(callback: CallbackQuery, state: FSMContext):
-    role = await users_repo.get_user_role(callback.from_user.id, callback.message.chat.id)
-    if role != "owner" and callback.from_user.id != cfg.SUPERADMIN_ID:
+async def cb_birthday_add(callback: CallbackQuery, state: FSMContext, access: AccessPolicy):
+    if not await access.can_manage_chat(callback.from_user.id, callback.message.chat.id):
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
     await state.clear()
@@ -132,8 +124,18 @@ async def cb_birthday_add(callback: CallbackQuery, state: FSMContext):
     await callback.answer()
 
 
+async def _continue_form(message: Message, state: FSMContext, access: AccessPolicy) -> bool:
+    if await access.can_manage_chat(message.from_user.id, message.chat.id):
+        return True
+    await state.clear()
+    await message.answer("⛔ Только для OWNER!")
+    return False
+
+
 @router.message(BirthdayForm.waiting_name)
-async def process_birthday_name(message: Message, state: FSMContext):
+async def process_birthday_name(message: Message, state: FSMContext, access: AccessPolicy):
+    if not await _continue_form(message, state, access):
+        return
     name = message.text.strip() if message.text else ""
     if not _is_valid_name(name):
         await message.answer("❌ Некорректное имя (макс. 50 символов).")
@@ -148,8 +150,9 @@ async def process_birthday_name(message: Message, state: FSMContext):
 
 
 @router.message(BirthdayForm.waiting_date)
-async def process_birthday_date(message: Message, state: FSMContext):
-    from app.bot.keyboards import birthdays_menu_kb
+async def process_birthday_date(message: Message, state: FSMContext, access: AccessPolicy):
+    if not await _continue_form(message, state, access):
+        return
     data = await state.get_data()
     name = data["name"]
     d = parse_date(message.text.strip() if message.text else "")
@@ -159,27 +162,22 @@ async def process_birthday_date(message: Message, state: FSMContext):
     await state.clear()
     bdate = f"{d.month:02d}-{d.day:02d}"
     await birthdays_repo.add_birthday(message.chat.id, name, bdate)
-    role = await users_repo.get_user_role(message.from_user.id, message.chat.id)
-    is_owner = role == "owner" or message.from_user.id == cfg.SUPERADMIN_ID
     await message.answer(
         f"✅ Добавлен!\n🎂 {name} — {format_birthday_date(bdate)}",
-        reply_markup=birthdays_menu_kb(is_owner),
+        reply_markup=birthdays_menu_kb(True),
     )
 
 
 @router.callback_query(F.data.startswith("birthday:del:"))
-async def cb_birthday_delete(callback: CallbackQuery):
-    from app.bot.keyboards import birthdays_menu_kb, birthday_delete_kb
-    role = await users_repo.get_user_role(callback.from_user.id, callback.message.chat.id)
-    if role != "owner" and callback.from_user.id != cfg.SUPERADMIN_ID:
+async def cb_birthday_delete(callback: CallbackQuery, access: AccessPolicy):
+    if not await access.can_manage_chat(callback.from_user.id, callback.message.chat.id):
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
     birthday_id = int(callback.data.split(":")[2])
     await birthdays_repo.delete_birthday(birthday_id, callback.message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(callback.message.chat.id)
-    is_owner = True
     if not birthdays:
-        await safe_edit_text(callback.message, "🎂 Нет дней рождения.", reply_markup=birthdays_menu_kb(is_owner))
+        await safe_edit_text(callback.message, "🎂 Нет дней рождения.", reply_markup=birthdays_menu_kb(True))
     else:
         await safe_edit_text(
             callback.message,

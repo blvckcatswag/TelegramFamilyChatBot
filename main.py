@@ -13,6 +13,8 @@ from app.config.logging_config import setup_logging
 from app.config import settings as cfg
 from app.config.settings import BOT_TOKEN
 from app.db.database import init_db, close_db
+from app.db.repositories import users
+from app.services.access import AccessPolicy
 from app.bot.middleware import RegisterMiddleware, RateLimitMiddleware
 from app.bot.error_handler import router as error_router
 from app.bot.handlers_core import router as core_router
@@ -148,6 +150,7 @@ async def run_bot(bot: Bot):
     timers = Timers(scheduler)
     blackjack = BlackjackService(blackjack_accounts, partial(show_timeout, bot))
     dp = Dispatcher(
+        access=AccessPolicy(cfg.SUPERADMIN_ID, users),
         storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, timers),
         roulette_timers=timers, blackjack=blackjack, loans=Loans(),
     )

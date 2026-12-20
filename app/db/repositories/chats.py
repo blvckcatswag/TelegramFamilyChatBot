@@ -53,6 +53,15 @@ async def get_all_active_chats() -> list[dict]:
     return await db.fetch("SELECT * FROM Chat WHERE is_active=$1 AND is_banned=$2", True, False)
 
 
+async def get_chat_summary(chat_id: int) -> dict | None:
+    db = await database.get_db()
+    return await db.fetchrow(
+        """SELECT title, is_active, is_banned,
+                  (SELECT COUNT(*) FROM "User" WHERE chat_id=$1) AS user_count
+           FROM Chat WHERE chat_id=$1""", chat_id,
+    )
+
+
 async def get_chat_count() -> dict:
     db = await database.get_db()
     total = await db.fetchval("SELECT COUNT(*) FROM Chat")

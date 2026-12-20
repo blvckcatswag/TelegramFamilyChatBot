@@ -5,8 +5,8 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 
+from app.services.access import AccessPolicy
 from app.db.repositories import settings as settings_repo
-from app.db.repositories import users as users_repo
 from app.db.repositories import weather as weather_repo
 from app.config import settings as cfg
 from app.bot.keyboards import weather_menu_kb, weather_cities_delete_kb, back_to_menu_kb
@@ -121,12 +121,11 @@ async def cmd_city_del(message: Message):
 
 
 @router.message(Command("weather_time"))
-async def cmd_weather_time(message: Message):
+async def cmd_weather_time(message: Message, access: AccessPolicy):
     chat_id = message.chat.id
     user_id = message.from_user.id
 
-    role = await users_repo.get_user_role(user_id, chat_id)
-    if role != "owner" and user_id != cfg.SUPERADMIN_ID:
+    if not await access.can_manage_chat(user_id, chat_id):
         await message.answer("⛔ Только для OWNER!")
         return
 

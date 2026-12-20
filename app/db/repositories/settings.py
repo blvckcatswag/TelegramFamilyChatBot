@@ -1,5 +1,9 @@
 from app.db import database
 
+TOGGLES = frozenset({
+    "weather_enabled", "translator_enabled", "games_enabled", "birthdays_enabled", "quotes_enabled",
+})
+
 
 async def get_settings(chat_id: int) -> dict:
     db = await database.get_db()
@@ -12,10 +16,8 @@ async def get_settings(chat_id: int) -> dict:
 
 
 async def update_setting(chat_id: int, key: str, value) -> None:
-    db = await database.get_db()
-    allowed = {"weather_enabled", "weather_time", "translator_enabled", "games_enabled",
-               "birthdays_enabled", "quotes_enabled"}
-    if key not in allowed:
+    if key not in TOGGLES and key != "weather_time":
         return
+    db = await database.get_db()
     # Dynamic column name is safe — validated against allowlist
     await db.execute(f"UPDATE Settings SET {key}=$1 WHERE chat_id=$2", value, chat_id)
