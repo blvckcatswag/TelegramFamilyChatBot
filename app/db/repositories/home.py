@@ -1,4 +1,6 @@
-from datetime import date
+from contextlib import asynccontextmanager
+
+from app.config.settings import HOME_ORDER_MAX, HOME_ORDER_MIN
 
 from app.db import database
 
@@ -12,16 +14,47 @@ async def get_home_order(chat_id: int) -> int:
     return 50
 
 
-async def update_home_order(chat_id: int, delta: int) -> int:
-    from app.config.settings import HOME_ORDER_MAX, HOME_ORDER_MIN
-    current = await get_home_order(chat_id)
-    new_val = max(HOME_ORDER_MIN, min(HOME_ORDER_MAX, current + delta))
+@asynccontextmanager
+async def _locked_order(chat_id: int):
     db = await database.get_db()
-    await db.execute(
-        "UPDATE HomeOrder SET order_score=$1 WHERE chat_id=$2",
-        new_val, chat_id,
-    )
-    return new_val
+    async with db.transaction() as conn:
+        await conn.execute(
+            "INSERT INTO HomeOrder (chat_id) VALUES ($1) ON CONFLICT (chat_id) DO NOTHING", chat_id,
+        )
+        query = "SELECT order_score FROM HomeOrder WHERE chat_id=$1"
+        if db.is_postgres:
+            query += " FOR UPDATE"
+        yield conn, await conn.fetchval(query, chat_id)
+
+
+async def _set_order(conn, chat_id: int, score: int) -> int:
+    score = max(HOME_ORDER_MIN, min(HOME_ORDER_MAX, score))
+    await conn.execute("UPDATE HomeOrder SET order_score=$1 WHERE chat_id=$2", score, chat_id)
+    return score
+
+
+async def update_home_order(chat_id: int, delta: int) -> int:
+    async with _locked_order(chat_id) as (conn, current):
+        return await _set_order(conn, chat_id, current + delta)
+
+
+async def complete_action(chat_id: int, user_id: int, action: str, today: str,
+                          points: int) -> tuple[int, set[str], int]:
+    """Return order, completed actions and actual gain in one transaction."""
+    async with _locked_order(chat_id) as (conn, current):
+        rows = await conn.fetch(
+            "SELECT action FROM HomeActions WHERE chat_id=$1 AND user_id=$2 AND date=$3",
+            chat_id, user_id, today,
+        )
+        done = {row["action"] for row in rows}
+        if current >= HOME_ORDER_MAX or action in done:
+            return current, done, 0
+        await conn.execute(
+            "INSERT INTO HomeActions (chat_id, user_id, action, date) VALUES ($1,$2,$3,$4)",
+            chat_id, user_id, action, today,
+        )
+        new = await _set_order(conn, chat_id, current + points)
+        return new, done | {action}, new - current
 
 
 async def get_home_actions_today(chat_id: int, user_id: int, date: str) -> set[str]:
@@ -45,14 +78,10 @@ async def decay_home_orders(min_decay: int = 20, max_decay: int = 60) -> None:
     """Randomly decrease all HomeOrder records. Called nightly by scheduler."""
     import random
     db = await database.get_db()
-    rows = await db.fetch("SELECT chat_id, order_score FROM HomeOrder")
+    rows = await db.fetch("SELECT chat_id FROM HomeOrder")
     for row in rows:
         delta = random.randint(min_decay, max_decay)
-        new_score = max(0, row["order_score"] - delta)
-        await db.execute(
-            "UPDATE HomeOrder SET order_score=$1 WHERE chat_id=$2",
-            new_score, row["chat_id"],
-        )
+        await update_home_order(row["chat_id"], -delta)
 
 
 async def reset_home_orders(score: int = 20) -> None:

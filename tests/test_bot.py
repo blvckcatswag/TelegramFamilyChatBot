@@ -732,20 +732,20 @@ async def test_delete_trigger_middleware_no_state(setup_db):
 @pytest.mark.asyncio
 async def test_cactus_overwater_first_is_safe(setup_chat):
     """Первый полив за день всегда безопасен (шанс перелива 0%)."""
-    from app.services.games.cactus import OVERWATER_CHANCES
+    from app.services.games.cactus_service import OVERWATER_CHANCES
     assert OVERWATER_CHANCES[0] == 0.0
 
 
 def test_cactus_overwater_chances_increasing():
     """Шансы перелива растут с каждым поливом."""
-    from app.services.games.cactus import OVERWATER_CHANCES
+    from app.services.games.cactus_service import OVERWATER_CHANCES
     for i in range(1, len(OVERWATER_CHANCES)):
         assert OVERWATER_CHANCES[i] >= OVERWATER_CHANCES[i - 1]
 
 
 def test_cactus_overwater_sixth_is_certain():
     """6-й+ полив = 100% перелив."""
-    from app.services.games.cactus import OVERWATER_CHANCES
+    from app.services.games.cactus_service import OVERWATER_CHANCES
     assert OVERWATER_CHANCES[-1] == 1.0
 
 
@@ -775,7 +775,7 @@ async def test_cactus_reset_on_death(setup_chat):
 
 def test_cactus_growth_stages():
     """Стадии роста корректно определяются."""
-    from app.services.games.cactus import _get_stage
+    from app.services.games.cactus_service import _get_stage
     emoji, name = _get_stage(0)
     assert "Семечко" in name
     emoji, name = _get_stage(5)
@@ -794,7 +794,7 @@ def test_cactus_growth_stages():
 
 def test_cat_affinity_bar():
     """_affinity_bar возвращает корректные статусы."""
-    from app.services.games.cat import _affinity_bar
+    from app.services.games.cat_service import _affinity_bar
     assert "обожает" in _affinity_bar(80)
     assert "доверяет" in _affinity_bar(55)
     assert "привыкает" in _affinity_bar(30)
@@ -890,7 +890,7 @@ async def test_home_action_per_user(setup_chat):
 
 def test_home_score_tier():
     """Тиры очков правильно определяются."""
-    from app.services.games.home import _score_tier
+    from app.services.games.home_service import _score_tier
     assert _score_tier(5) == "low"
     assert _score_tier(9) == "low"
     assert _score_tier(10) == "mid"
@@ -1277,3 +1277,60 @@ async def test_active_roulette_full_lifecycle(setup_chat):
     # Финиш
     await repo.delete_active_roulette(CHAT_ID)
     assert await repo.get_active_roulette(CHAT_ID) is None
+
+
+
+@pytest.mark.asyncio
+async def test_home_concurrent_repeat_awards_once(setup_chat):
+    from app.db.repositories.home import complete_action
+
+    async def clean():
+        return await complete_action(CHAT_ID, USER_ID_1, "clean", "2026-01-01", 10)
+
+    results = await asyncio.gather(clean(), clean())
+    assert sorted(result[2] for result in results) == [0, 10]
+    assert await repo.get_home_order(CHAT_ID) == 60
+
+
+@pytest.mark.asyncio
+async def test_home_shared_button_uses_current_player_and_caps_gain(setup_chat):
+    from app.services.games import home
+    from app.utils.helpers import today_str
+
+    action = next(iter(home.HOME_ACTIONS))
+    await repo.add_home_action(CHAT_ID, USER_ID_1, action, today_str())
+    await repo.update_home_order(CHAT_ID, 49)
+    callback = MagicMock(data=f"home:done:{action}", answer=AsyncMock())
+    callback.from_user.id = USER_ID_2
+    callback.message.chat.id = CHAT_ID
+    with patch.object(home, "safe_edit_text", new_callable=AsyncMock) as edit:
+        await home.cb_home_action(callback)
+        assert "+1 к порядку" in edit.await_args.args[1]
+    assert await repo.get_home_actions_today(CHAT_ID, USER_ID_2, today_str()) == {action}
+
+
+@pytest.mark.asyncio
+async def test_cat_zero_affinity_and_repeat(setup_chat):
+    from app.services.games.cat_service import play_cat, CAT_FEED_COOLDOWN
+
+    await repo.get_cat(CHAT_ID, USER_ID_1)
+    await repo.update_cat(CHAT_ID, USER_ID_1, 10, "2025-01-01", affinity=0)
+    with patch("app.services.games.cat_service.random.random", side_effect=[0.99, 0.99, 0.01]):
+        await play_cat(CHAT_ID, USER_ID_1, "feed")
+        assert await play_cat(CHAT_ID, USER_ID_1, "feed") == CAT_FEED_COOLDOWN
+    cat = await repo.get_cat(CHAT_ID, USER_ID_1)
+    assert (cat["affinity"], cat["mood_score"], cat["actions_today"]) == (2, 12, 1)
+
+
+@pytest.mark.asyncio
+async def test_cactus_new_day_resets_overwatering(setup_chat):
+    from app.services.games.cactus_service import water
+
+    await repo.get_cactus(CHAT_ID, USER_ID_1)
+    await repo.update_cactus(CHAT_ID, USER_ID_1, 10, "2025-01-01", 5)
+    with patch("app.services.games.cactus_service.random.random", side_effect=[0.01, 0.99, 0.01]):
+        await water(CHAT_ID, USER_ID_1)
+        cactus = await repo.get_cactus(CHAT_ID, USER_ID_1)
+        assert (cactus["height_cm"], cactus["waters_today"]) == (11, 1)
+        await water(CHAT_ID, USER_ID_1)
+    assert (await repo.get_cactus(CHAT_ID, USER_ID_1))["height_cm"] == 0
