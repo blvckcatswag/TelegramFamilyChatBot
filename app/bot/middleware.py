@@ -20,6 +20,10 @@ class RegisterMiddleware(BaseMiddleware):
         event: TelegramObject,
         data: Dict[str, Any],
     ) -> Any:
+        # Диагностика проверяет доступ по Telegram ID и должна работать при сбое БД.
+        if getattr(data.get("handler"), "flags", {}).get("health_probe"):
+            return await handler(event, data)
+
         chat_id = None
         user = None
 

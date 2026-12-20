@@ -309,11 +309,15 @@ async def refresh_cards(bot):
     await db.execute("DELETE FROM ElectricityAlert WHERE starts < $1",
                      int(datetime.now(KYIV).timestamp()) - 86400)
     cache = {}
+    failures = 0
     for row in await db.fetch("SELECT chat_id FROM ElectricityCard"):
         try:
             await update_card(bot, row["chat_id"], cache=cache)
         except Exception:
+            failures += 1
             logger.exception("Electricity refresh failed for chat %s", row["chat_id"])
+    from app.services.power_report import summarize
+    return summarize(cache, CITIES, failures, datetime.now(KYIV))
 
 
 @router.message(Command("bot_svet"))

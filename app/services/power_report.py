@@ -1,0 +1,42 @@
+"""Сводка по уже полученным ответам, без запросов к внешним сервисам."""
+from dataclasses import dataclass
+from datetime import datetime, timedelta
+
+
+@dataclass(frozen=True)
+class PowerReport:
+    cities: tuple[str, ...]
+    failures: int
+    fresh: int
+
+
+def line_status(data: dict | None, now: datetime) -> str:
+    if not data or data.get("demo"):
+        return "нет данных"
+    try:
+        operator = data["operator"]
+        age = now - datetime.fromisoformat(operator["updated_at"])
+        group = data["group"]
+        if operator["stale"] or not timedelta() <= age <= timedelta(minutes=45):
+            return "устарело"
+        if group.get("class") == "emergency":
+            return "аварийный режим"
+        if group.get("state") == "unknown" or group.get("plan_status") != "applies":
+            return "нет подтверждения"
+        return "актуально" if group.get("today") else "пустой график"
+    except (KeyError, TypeError, ValueError, AttributeError):
+        return "нет данных"
+
+
+def summarize(cache: dict, cities: dict, failures: int, now: datetime) -> PowerReport:
+    rows = []
+    fresh = 0
+    for city, operator, _ in cities.values():
+        statuses = [line_status(result[1], now) for key, result in cache.items()
+                    if isinstance(key, tuple) and key[0] == operator]
+        if not statuses:
+            continue
+        fresh += statuses.count("актуально")
+        icon = "🟢" if all(s == "актуально" for s in statuses) else "🟡"
+        rows.append(f"{icon} {city} · {', '.join(sorted(set(statuses)))}")
+    return PowerReport(tuple(rows), failures, fresh)
