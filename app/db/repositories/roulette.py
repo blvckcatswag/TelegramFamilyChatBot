@@ -94,3 +94,20 @@ async def get_last_roulette_time(chat_id: int, user_id: int) -> str | None:
             val = r["created_at"]
             return val.isoformat() if hasattr(val, 'isoformat') else str(val)
     return None
+
+
+async def complete_round(chat_id: int, msg_id: int, participants: str, loser_id: int) -> bool:
+    """Consume the exact active game and append history in one transaction."""
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        removed = await conn.fetchval(
+            "DELETE FROM RouletteActiveGame WHERE chat_id=$1 AND msg_id=$2 RETURNING chat_id",
+            chat_id, msg_id,
+        )
+        if removed is None:
+            return False
+        await conn.execute(
+            "INSERT INTO Roulette (chat_id, participants, loser_id) VALUES ($1, $2, $3)",
+            chat_id, participants, loser_id,
+        )
+        return True

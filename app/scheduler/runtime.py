@@ -3,6 +3,7 @@ from aiogram import Bot
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.services.games.roulette.service import RouletteService
 from app.utils.helpers import KYIV_TZ
 
 from . import jobs
@@ -22,15 +23,15 @@ def create_scheduler(database_url: str) -> AsyncIOScheduler:
     )
 
 
-async def start_scheduler(bot: Bot, timers: Timers, weather_time: str):
+async def start_scheduler(bot: Bot, timers: Timers, weather_time: str, roulette: RouletteService):
     scheduler = timers.scheduler
-    scheduler.add_executor(BotExecutor(JobContext(bot, timers)))
+    scheduler.add_executor(BotExecutor(JobContext(bot, roulette)))
     setup_cron_jobs(scheduler, weather_time)
     scheduler.start(paused=True)
     # The application owns shutdown, including when restoration fails.
-    timers.clear_for_restore()
+    turns = timers.clear_for_restore()
     await restore_reminders(bot, timers)
-    await restore_active_roulettes(bot, timers)
+    await restore_active_roulettes(roulette, turns)
     scheduler.resume()
 
 

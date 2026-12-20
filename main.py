@@ -20,8 +20,10 @@ from app.bot.error_handler import router as error_router
 from app.bot.handlers_core import router as core_router
 from app.services.games.cactus import router as cactus_router
 from app.services.games.cat import router as cat_router
-from app.services.games.duel import router as duel_router
-from app.services.games.roulette import router as roulette_router
+from app.services.games.duel import router as duel_router, show_expired_duel
+from app.services.games.duel_service import Duels
+from app.services.games.roulette.service import RouletteService
+from app.services.games.roulette.handlers import router as roulette_router
 from app.services.games.blackjack.routes import router as blackjack_router
 from app.services.games.blackjack.handlers import show_timeout
 from app.services.games.blackjack.loans import Loans
@@ -148,11 +150,13 @@ async def main():
 async def run_bot(bot: Bot):
     scheduler = create_scheduler(cfg.DATABASE_URL)
     timers = Timers(scheduler)
+    roulette = RouletteService(bot, timers)
+    duels = Duels(cfg.DUEL_ACCEPT_TIMEOUT, partial(show_expired_duel, bot))
     blackjack = BlackjackService(blackjack_accounts, partial(show_timeout, bot))
     dp = Dispatcher(
         access=AccessPolicy(cfg.SUPERADMIN_ID, users),
         storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, timers),
-        roulette_timers=timers, blackjack=blackjack, loans=Loans(),
+        roulette=roulette, duels=duels, blackjack=blackjack, loans=Loans(),
     )
 
     # Register middleware
@@ -206,10 +210,11 @@ async def run_bot(bot: Bot):
 
     # Setup scheduler
     try:
-        await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME)
+        await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME, roulette)
         logger.info("Scheduler started.")
         await dp.start_polling(bot, allowed_updates=dp.resolve_used_update_types())
     finally:
+        await duels.close()
         await blackjack.close()
         if scheduler.running:
             scheduler.shutdown()

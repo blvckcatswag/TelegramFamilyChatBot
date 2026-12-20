@@ -41,14 +41,14 @@ from app.db.repositories import settings as settings_repo
 from app.db.repositories import weather as weather_repo
 from app.bot.keyboards import settings_kb, weather_cities_delete_kb
 from app.services.reminders.service import ReminderService
-from app.services.games.roulette import RouletteTimers
+from app.services.games.roulette.service import RouletteService
 
 from app.services.games.blackjack.handlers import cmd_blackjack
 from app.services.games.blackjack.service import BlackjackService
 from app.services.games.cactus import play_cactus
 from app.services.games.cat import _send_cat
 from app.services.games.home import cmd_home, _do_home_action
-from app.services.games.roulette import cmd_roulette
+from app.services.games.roulette.handlers import cmd_roulette
 from app.services.reminders.handler import cmd_remind, cmd_reminders
 from app.services.weather.handler import get_weather_for_chat, WeatherAddCity
 from app.services.awards.handler import cmd_awards
@@ -238,9 +238,9 @@ async def handle_duel(message: Message):
 
 
 @router.message(F.text == "🔫 Рулетка")
-async def handle_roulette(message: Message, bot: Bot, roulette_timers: RouletteTimers):
+async def handle_roulette(message: Message, roulette: RouletteService):
     logger.info("Reply KB: 🔫 Рулетка — user=%s", message.from_user.id)
-    await cmd_roulette(message, bot, roulette_timers)
+    await cmd_roulette(message, roulette)
 
 
 @router.message(F.text == "🃏 Блэкджек")

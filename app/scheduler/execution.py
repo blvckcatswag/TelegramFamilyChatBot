@@ -5,13 +5,13 @@ from dataclasses import dataclass
 from aiogram import Bot
 from apscheduler.executors.asyncio import AsyncIOExecutor
 
-from .timers import Timers
+from app.services.games.roulette.service import RouletteService
 
 
 @dataclass(frozen=True)
 class JobContext:
     bot: Bot
-    timers: Timers
+    roulette: RouletteService
 
 
 current_job = ContextVar[JobContext]("current_job")
