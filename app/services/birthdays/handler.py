@@ -4,10 +4,11 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import Message, CallbackQuery
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.bot.keyboards.inline import birthdays_menu_kb, birthday_delete_kb
 from app.services.access import AccessPolicy
 from app.db.repositories import birthdays as birthdays_repo
-from app.utils.helpers import parse_date, format_birthday_date, safe_edit_text
+from app.utils.helpers import accessible_message, parse_date, format_birthday_date, safe_edit_text
 
 
 def _is_valid_name(name: str) -> bool:
@@ -23,6 +24,8 @@ class BirthdayForm(StatesGroup):
 
 @router.message(Command("birthday_add"))
 async def cmd_birthday_add(message: Message, access: AccessPolicy):
+    if message.from_user is None or message.text is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
 
@@ -62,6 +65,8 @@ async def cmd_birthday_add(message: Message, access: AccessPolicy):
 
 @router.message(Command("birthdays"))
 async def cmd_birthdays(message: Message, access: AccessPolicy):
+    if message.from_user is None:
+        return
     is_owner = await access.can_manage_chat(message.from_user.id, message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(message.chat.id)
     if not birthdays:
@@ -77,6 +82,9 @@ async def cmd_birthdays(message: Message, access: AccessPolicy):
 
 @router.callback_query(F.data == "menu:birthdays")
 async def cb_menu_birthdays(callback: CallbackQuery, access: AccessPolicy):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     is_owner = await access.can_manage_chat(callback.from_user.id, callback.message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(callback.message.chat.id)
     if not birthdays:
@@ -91,6 +99,9 @@ async def cb_menu_birthdays(callback: CallbackQuery, access: AccessPolicy):
 
 @router.callback_query(F.data == "birthday:list")
 async def cb_birthday_list(callback: CallbackQuery, access: AccessPolicy):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     is_owner = await access.can_manage_chat(callback.from_user.id, callback.message.chat.id)
     birthdays = await birthdays_repo.get_birthdays(callback.message.chat.id)
     if not birthdays:
@@ -111,6 +122,9 @@ async def cb_birthday_list(callback: CallbackQuery, access: AccessPolicy):
 
 @router.callback_query(F.data == "birthday:add")
 async def cb_birthday_add(callback: CallbackQuery, state: FSMContext, access: AccessPolicy):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     if not await access.can_manage_chat(callback.from_user.id, callback.message.chat.id):
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return
@@ -125,7 +139,7 @@ async def cb_birthday_add(callback: CallbackQuery, state: FSMContext, access: Ac
 
 
 async def _continue_form(message: Message, state: FSMContext, access: AccessPolicy) -> bool:
-    if await access.can_manage_chat(message.from_user.id, message.chat.id):
+    if message.from_user and await access.can_manage_chat(message.from_user.id, message.chat.id):
         return True
     await state.clear()
     await message.answer("⛔ Только для OWNER!")
@@ -170,6 +184,9 @@ async def process_birthday_date(message: Message, state: FSMContext, access: Acc
 
 @router.callback_query(F.data.startswith("birthday:del:"))
 async def cb_birthday_delete(callback: CallbackQuery, access: AccessPolicy):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     if not await access.can_manage_chat(callback.from_user.id, callback.message.chat.id):
         await callback.answer("⛔ Только для OWNER", show_alert=True)
         return

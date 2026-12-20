@@ -69,6 +69,8 @@ async def on_bot_removed(event: ChatMemberUpdated):
 
 @router.message(Command("transfer_owner"))
 async def cmd_transfer_owner(message: Message, access: AccessPolicy):
+    if message.from_user is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
 
@@ -102,6 +104,8 @@ async def cmd_transfer_owner(message: Message, access: AccessPolicy):
 
 @router.message(Command("admin_stats"))
 async def cmd_admin_stats(message: Message, access: AccessPolicy):
+    if message.from_user is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
 
@@ -119,6 +123,8 @@ async def cmd_admin_stats(message: Message, access: AccessPolicy):
 
 @router.message(Command("admin_broadcast"))
 async def cmd_admin_broadcast(message: Message, bot: Bot, access: AccessPolicy):
+    if message.from_user is None or message.text is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
 
@@ -144,6 +150,8 @@ async def cmd_admin_broadcast(message: Message, bot: Bot, access: AccessPolicy):
 
 @router.message(Command("admin_ban"))
 async def cmd_admin_ban(message: Message, access: AccessPolicy):
+    if message.from_user is None or message.text is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
 
@@ -164,6 +172,8 @@ async def cmd_admin_ban(message: Message, access: AccessPolicy):
 
 @router.message(Command("admin_unban"))
 async def cmd_admin_unban(message: Message, access: AccessPolicy):
+    if message.from_user is None or message.text is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
 
@@ -184,6 +194,8 @@ async def cmd_admin_unban(message: Message, access: AccessPolicy):
 
 @router.message(Command("admin_chat"))
 async def cmd_admin_chat(message: Message, access: AccessPolicy):
+    if message.from_user is None or message.text is None:
+        return
     if not access.is_superadmin(message.from_user.id):
         return
 

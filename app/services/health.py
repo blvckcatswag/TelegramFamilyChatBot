@@ -9,8 +9,8 @@ from time import monotonic
 from aiogram import Dispatcher
 from aiogram.filters import Command
 from aiogram.types import Message
-from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MISSED  # type: ignore[import-untyped]
-from apscheduler.schedulers.base import STATE_RUNNING  # type: ignore[import-untyped]
+from apscheduler.events import EVENT_JOB_ERROR, EVENT_JOB_EXECUTED, EVENT_JOB_MISSED
+from apscheduler.schedulers.base import STATE_RUNNING
 
 from app.db.database import get_db
 from app.services.access import AccessPolicy

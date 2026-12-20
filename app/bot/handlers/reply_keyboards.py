@@ -3,7 +3,7 @@ from typing import Any, Awaitable, Callable
 
 from aiogram import BaseMiddleware, Router, F, Bot
 from aiogram.fsm.context import FSMContext
-from aiogram.types import Message
+from aiogram.types import Message, TelegramObject
 
 
 class _DeleteTriggerMiddleware(BaseMiddleware):
@@ -15,15 +15,21 @@ class _DeleteTriggerMiddleware(BaseMiddleware):
 
     async def __call__(
         self,
-        handler: Callable[[Message, dict[str, Any]], Awaitable[Any]],
-        event: Message,
+        handler: Callable[[TelegramObject, dict[str, Any]], Awaitable[Any]],
+        event: TelegramObject,
         data: dict[str, Any],
     ) -> Any:
-        state: FSMContext = data.get("state")
+        if isinstance(event, Message):
+            if event.from_user is None:
+                return
+            logger.info("Reply KB: user=%s", event.from_user.id)
+        state: FSMContext | None = data.get("state")
         if state and await state.get_state() is not None:
             await state.clear()
 
         result = await handler(event, data)
+        if not isinstance(event, Message):
+            return result
         try:
             await event.delete()
         except Exception:
@@ -71,7 +77,6 @@ logger = logging.getLogger(__name__)
 
 @router.message(F.text == labels.MENU)
 async def handle_menu(message: Message):
-    logger.info("Reply KB: 📋 Меню — user=%s", message.from_user.id)
     await message.answer(
         "📋 <b>Главное меню</b>\n\nВыбери раздел:",
         reply_markup=kb_menu(), parse_mode="HTML",
@@ -80,7 +85,6 @@ async def handle_menu(message: Message):
 
 @router.message(F.text == labels.BACK_TO_START)
 async def handle_back_to_start(message: Message):
-    logger.info("Reply KB: ◀️ На главную — user=%s", message.from_user.id)
     await message.answer(
         "🤖 <b>Главный экран</b>\n\nВыбери что делать:",
         reply_markup=kb_start(), parse_mode="HTML",
@@ -89,7 +93,6 @@ async def handle_back_to_start(message: Message):
 
 @router.message(F.text == labels.BACK_TO_MENU)
 async def handle_back_to_menu(message: Message):
-    logger.info("Reply KB: ◀️ Назад — user=%s", message.from_user.id)
     await message.answer(
         "📋 <b>Главное меню</b>\n\nВыбери раздел:",
         reply_markup=kb_menu(), parse_mode="HTML",
@@ -101,7 +104,6 @@ async def handle_back_to_menu(message: Message):
 
 @router.message(F.text == labels.GAMES)
 async def handle_games(message: Message):
-    logger.info("Reply KB: 🎮 Игры — user=%s", message.from_user.id)
     await message.answer(
         "🎮 <b>Игры</b>\n\nВыбери игру:",
         reply_markup=kb_games(), parse_mode="HTML",
@@ -110,7 +112,6 @@ async def handle_games(message: Message):
 
 @router.message(F.text == labels.REMINDERS_MENU)
 async def handle_reminders_menu(message: Message):
-    logger.info("Reply KB: 📅 Напоминания — user=%s", message.from_user.id)
     await message.answer(
         "📅 <b>Напоминания</b>\n\nУправление напоминаниями:",
         reply_markup=kb_reminders(), parse_mode="HTML",
@@ -119,7 +120,6 @@ async def handle_reminders_menu(message: Message):
 
 @router.message(F.text == labels.WEATHER_MENU)
 async def handle_weather_menu(message: Message):
-    logger.info("Reply KB: 🌤️ Погода — user=%s", message.from_user.id)
     await message.answer(
         "🌤️ <b>Погода</b>\n\nУправление погодой:",
         reply_markup=kb_weather(), parse_mode="HTML",
@@ -128,7 +128,6 @@ async def handle_weather_menu(message: Message):
 
 @router.message(F.text == labels.QUOTES_MENU)
 async def handle_quotes_menu(message: Message):
-    logger.info("Reply KB: 💬 Цитаты — user=%s", message.from_user.id)
     await message.answer(
         "💬 <b>Цитатник</b>\n\nВыбери раздел:",
         reply_markup=kb_quotes(), parse_mode="HTML",
@@ -137,7 +136,6 @@ async def handle_quotes_menu(message: Message):
 
 @router.message(F.text == labels.STATS_MENU)
 async def handle_stats_menu(message: Message):
-    logger.info("Reply KB: 📊 Статистика — user=%s", message.from_user.id)
     await message.answer(
         "📊 <b>Статистика</b>\n\nВыбери что смотреть:",
         reply_markup=kb_stats(), parse_mode="HTML",
@@ -146,7 +144,6 @@ async def handle_stats_menu(message: Message):
 
 @router.message(F.text == labels.HELP_MENU)
 async def handle_help_menu(message: Message):
-    logger.info("Reply KB: ℹ️ Справка — user=%s", message.from_user.id)
     await message.answer(
         "ℹ️ <b>Справка</b>\n\nВыбери раздел:",
         reply_markup=kb_help(), parse_mode="HTML",
@@ -155,19 +152,18 @@ async def handle_help_menu(message: Message):
 
 @router.message(F.text == labels.FEEDBACK)
 async def handle_feedback(message: Message, state: FSMContext):
-    logger.info("Reply KB: 📣 Фидбек — user=%s", message.from_user.id)
     await cmd_feedback(message, state)
 
 
 @router.message(F.text == labels.DONATE)
 async def handle_donate(message: Message):
-    logger.info("Reply KB: 💝 Поддержать — user=%s", message.from_user.id)
     await cmd_donate(message)
 
 
 @router.message(F.text == labels.SETTINGS)
 async def handle_settings(message: Message, access: AccessPolicy):
-    logger.info("Reply KB: ⚙️ Настройки — user=%s", message.from_user.id)
+    if message.from_user is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
     if not await access.can_manage_chat(user_id, chat_id):
@@ -188,13 +184,11 @@ async def handle_settings(message: Message, access: AccessPolicy):
 
 @router.message(F.text == labels.CACTUS)
 async def handle_cactus(message: Message, bot: Bot):
-    logger.info("Reply KB: 🌵 Полить кактус — user=%s", message.from_user.id)
     await play_cactus(message, bot)
 
 
 @router.message(F.text == labels.CAT)
 async def handle_cat(message: Message):
-    logger.info("Reply KB: 🐈 Кот — user=%s", message.from_user.id)
     await message.answer(
         "🐈 <b>Кот</b>\n\nЧто сделать с котом?",
         reply_markup=kb_cat(), parse_mode="HTML",
@@ -203,25 +197,27 @@ async def handle_cat(message: Message):
 
 @router.message(F.text == labels.CAT_FEED)
 async def handle_cat_feed(message: Message, bot: Bot):
-    logger.info("Reply KB: 🍗 Покормить — user=%s", message.from_user.id)
+    if message.from_user is None:
+        return
     await _send_cat(message, bot, message.from_user.id, "feed")
 
 
 @router.message(F.text == labels.CAT_PET)
 async def handle_cat_pet(message: Message, bot: Bot):
-    logger.info("Reply KB: 🐾 Погладить — user=%s", message.from_user.id)
+    if message.from_user is None:
+        return
     await _send_cat(message, bot, message.from_user.id, "pet")
 
 
 @router.message(F.text == labels.CAT_PLAY)
 async def handle_cat_play(message: Message, bot: Bot):
-    logger.info("Reply KB: 🧶 Поиграть — user=%s", message.from_user.id)
+    if message.from_user is None:
+        return
     await _send_cat(message, bot, message.from_user.id, "play")
 
 
 @router.message(F.text == labels.BACK_TO_GAMES)
 async def handle_back_to_games(message: Message):
-    logger.info("Reply KB: ◀️ К играм — user=%s", message.from_user.id)
     await message.answer(
         "🎮 <b>Игры</b>\n\nВыбери игру:",
         reply_markup=kb_games(), parse_mode="HTML",
@@ -230,7 +226,6 @@ async def handle_back_to_games(message: Message):
 
 @router.message(F.text == labels.DUEL)
 async def handle_duel(message: Message):
-    logger.info("Reply KB: ⚔️ Дуэль — user=%s", message.from_user.id)
     await message.answer(
         "⚔️ <b>Дуэль</b>\n\n"
         "Чтобы вызвать кого-то на дуэль, напиши команду:\n"
@@ -242,19 +237,16 @@ async def handle_duel(message: Message):
 
 @router.message(F.text == labels.ROULETTE)
 async def handle_roulette(message: Message, roulette: RouletteService):
-    logger.info("Reply KB: 🔫 Рулетка — user=%s", message.from_user.id)
     await cmd_roulette(message, roulette)
 
 
 @router.message(F.text == labels.BLACKJACK)
 async def handle_blackjack(message: Message, blackjack: BlackjackService):
-    logger.info("Reply KB: 🃏 Блэкджек — user=%s", message.from_user.id)
     await cmd_blackjack(message, blackjack)
 
 
 @router.message(F.text == labels.HOME)
 async def handle_home(message: Message):
-    logger.info("Reply KB: 🧹 Порядок — user=%s", message.from_user.id)
     await message.answer(
         "🧹 <b>Порядок дома</b>\n\nЧто будем делать?",
         reply_markup=kb_home(), parse_mode="HTML",
@@ -264,12 +256,13 @@ async def handle_home(message: Message):
 
 @router.message(F.text.in_(set(labels.HOME_BY_LABEL)))
 async def handle_home_action(message: Message):
+    if message.text is None:
+        return
     await _do_home_action(message, labels.HOME_BY_LABEL[message.text])
 
 
 @router.message(F.text == labels.TOP_GAMES)
 async def handle_top_games(message: Message):
-    logger.info("Reply KB: 🏆 Топ — user=%s", message.from_user.id)
     chat_id = message.chat.id
     cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
     cat_top = await cat_repo.get_cat_top(chat_id, 5)
@@ -297,13 +290,11 @@ async def handle_top_games(message: Message):
 
 @router.message(F.text == labels.CREATE_REMINDER)
 async def handle_create_reminder(message: Message, state: FSMContext):
-    logger.info("Reply KB: ➕ Создать напоминание — user=%s", message.from_user.id)
     await cmd_remind(message, state)
 
 
 @router.message(F.text == labels.MY_REMINDERS)
 async def handle_my_reminders(message: Message, reminder_service: ReminderService):
-    logger.info("Reply KB: 📋 Мои напоминания — user=%s", message.from_user.id)
     await cmd_reminders(message, reminder_service)
 
 
@@ -312,21 +303,18 @@ async def handle_my_reminders(message: Message, reminder_service: ReminderServic
 
 @router.message(F.text == labels.WEATHER_NOW)
 async def handle_weather_now(message: Message):
-    logger.info("Reply KB: 🌡️ Текущая погода — user=%s", message.from_user.id)
     text = await get_weather_for_chat(message.chat.id)
     await message.answer(text, reply_markup=kb_weather(), parse_mode="HTML")
 
 
 @router.message(F.text == labels.ADD_CITY)
 async def handle_add_city(message: Message, state: FSMContext):
-    logger.info("Reply KB: ➕ Добавить город — user=%s", message.from_user.id)
     await state.set_state(WeatherAddCity.waiting_city)
     await message.answer("🏙️ Напиши название города:")
 
 
 @router.message(F.text == labels.DEL_CITY)
 async def handle_del_city(message: Message):
-    logger.info("Reply KB: ➖ Удалить город — user=%s", message.from_user.id)
     cities = await weather_repo.get_weather_cities(message.chat.id)
     if not cities:
         await message.answer("Нет добавленных городов.", reply_markup=kb_weather())
@@ -341,7 +329,8 @@ async def handle_del_city(message: Message):
 
 @router.message(F.text.in_(set(labels.QUOTE_CATEGORIES.keys())))
 async def handle_quote_category(message: Message):
-    logger.info("Reply KB: quote category '%s' — user=%s", message.text, message.from_user.id)
+    if message.text is None:
+        return
     category = labels.QUOTE_CATEGORIES[message.text]
     quote = await quotes_repo.get_random_quote(message.chat.id, category=category)
     if not quote:
@@ -355,7 +344,6 @@ async def handle_quote_category(message: Message):
 
 @router.message(F.text == labels.QUOTE_TOP_AUTHORS)
 async def handle_quote_top_authors(message: Message):
-    logger.info("Reply KB: 📊 Топ авторов — user=%s", message.from_user.id)
     counts = await quotes_repo.get_quote_counts(message.chat.id)
     if not counts:
         await message.answer("💬 Нет сохранённых цитат.", reply_markup=kb_quotes())
@@ -372,7 +360,8 @@ async def handle_quote_top_authors(message: Message):
 
 @router.message(F.text == labels.MY_PROFILE)
 async def handle_my_profile(message: Message):
-    logger.info("Reply KB: 👤 Мой профиль — user=%s", message.from_user.id)
+    if message.from_user is None:
+        return
     chat_id = message.chat.id
     user_id = message.from_user.id
     cactus = await cactus_repo.get_cactus(chat_id, user_id)
@@ -393,7 +382,6 @@ async def handle_my_profile(message: Message):
 
 @router.message(F.text == labels.LEADERBOARD)
 async def handle_leaderboard(message: Message):
-    logger.info("Reply KB: 🏆 Таблица лидеров — user=%s", message.from_user.id)
     chat_id = message.chat.id
     cactus_top = await cactus_repo.get_cactus_top(chat_id, 5)
     cat_top = await cat_repo.get_cat_top(chat_id, 5)
@@ -418,7 +406,6 @@ async def handle_leaderboard(message: Message):
 
 @router.message(F.text == labels.MY_AWARDS)
 async def handle_my_awards(message: Message):
-    logger.info("Reply KB: 🎖️ Мои награды — user=%s", message.from_user.id)
     await cmd_awards(message)
 
 
@@ -426,17 +413,14 @@ async def handle_my_awards(message: Message):
 
 @router.message(F.text == labels.FULL_HELP)
 async def handle_full_help(message: Message):
-    logger.info("Reply KB: 📖 Полная справка — user=%s", message.from_user.id)
     await message.answer(HELP_FULL, reply_markup=kb_help(), parse_mode="HTML")
 
 
 @router.message(F.text == labels.GAMES_HELP)
 async def handle_games_help(message: Message):
-    logger.info("Reply KB: 🎮 О играх — user=%s", message.from_user.id)
     await message.answer(HELP_GAMES, reply_markup=kb_help(), parse_mode="HTML")
 
 
 @router.message(F.text == labels.COMMANDS_HELP)
 async def handle_commands_help(message: Message):
-    logger.info("Reply KB: 📋 О командах — user=%s", message.from_user.id)
     await message.answer(HELP_FULL, reply_markup=kb_help(), parse_mode="HTML")

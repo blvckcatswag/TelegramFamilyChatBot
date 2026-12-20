@@ -5,10 +5,11 @@ from aiogram.exceptions import TelegramAPIError
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, Message
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.db.repositories import settings
 from app.texts.games import GAMES_DISABLED
 from app.texts.blackjack import BJ_BALANCE_ZERO, BJ_TIMEOUT
-from app.utils.helpers import safe_edit_text
+from app.utils.helpers import accessible_message, safe_edit_text
 from .engine import STAKES
 from .service import BlackjackService, InvalidMove
 from .views import _borrow_kb, _play_again_kb, _stake_kb, render_round
@@ -29,8 +30,17 @@ async def show_timeout(bot: Bot, chat_id: int, message_id: int):
 @router.message(Command("blackjack"))
 @router.callback_query(F.data == "game:blackjack")
 async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackService):
-    callback = event if isinstance(event, CallbackQuery) else None
-    message = callback.message if callback else event
+    if event.from_user is None:
+        return
+    if isinstance(event, CallbackQuery):
+        if not accessible_message(event.message):
+            await event.answer(BUTTON_UNAVAILABLE)
+            return
+        callback = event
+        message = event.message
+    else:
+        callback = None
+        message = event
     key = message.chat.id, event.from_user.id
 
     async def notify(text: str):
@@ -70,6 +80,9 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
 @router.callback_query(F.data.startswith("bj:stake:"))
 @router.callback_query(F.data.in_({"bj:hit", "bj:stand", "bj:double"}))
 async def play(callback: CallbackQuery, blackjack: BlackjackService):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     _, action, *args = callback.data.split(":")
     key = callback.message.chat.id, callback.from_user.id
     stake = int(args[0]) if len(args) == 1 and args[0] in {str(s) for s in STAKES} else 0

@@ -1,7 +1,7 @@
 """Chat-wide outage reminders. Claim before sending to prevent duplicate delivery."""
 import logging
 import math
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import uuid4
 
 from app.db.database import get_db
@@ -37,7 +37,7 @@ def upcoming(data, now):
     slots = (group.get("today") or []) + (group.get("tomorrow") or [])
     periods = sorted((parse_time(s["start"]), parse_time(s["end"]))
                      for s in slots if s["kind"] == "off")
-    merged = []
+    merged: list[tuple[datetime, datetime]] = []
     for start, end in periods:
         if end <= start:
             continue
@@ -91,7 +91,7 @@ async def changes(chat, key, line, data, now, *, seed=False):
             if slot["kind"] == "off":
                 intervals.append((start, end))
         else:
-            merged = []
+            merged: list[tuple[datetime, datetime]] = []
             for start, end in sorted(intervals):
                 if merged and start <= merged[-1][1]:
                     merged[-1] = (merged[-1][0], max(end, merged[-1][1]))

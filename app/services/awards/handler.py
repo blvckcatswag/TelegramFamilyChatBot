@@ -4,12 +4,13 @@ from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 from aiogram import F
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.db.repositories import awards as awards_repo
 from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import reactions as reactions_repo
 from app.db.repositories import translator as translator_repo
 from app.bot.keyboards.inline import back_to_menu_kb
-from app.utils.helpers import KYIV_TZ, mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
+from app.utils.helpers import accessible_message, KYIV_TZ, mention_user, now_kyiv, safe_edit_text, safe_edit_reply_markup
 
 router = Router()
 
@@ -31,11 +32,10 @@ async def calculate_monthly_awards(chat_id: int, year: int, month: int) -> list[
     db = await get_db()
     awards = []
 
-    month_start = datetime(year, month, 1, tzinfo=KYIV_TZ)
-    month_end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=KYIV_TZ)
-    if not db.is_postgres:
-        month_start = month_start.date().isoformat()
-        month_end = month_end.date().isoformat()
+    start = datetime(year, month, 1, tzinfo=KYIV_TZ)
+    end = datetime(year + month // 12, month % 12 + 1, 1, tzinfo=KYIV_TZ)
+    month_start = start if db.is_postgres else start.date().isoformat()
+    month_end = end if db.is_postgres else end.date().isoformat()
 
     # 1. Cactus king
     rows = await db.fetch(
@@ -93,7 +93,7 @@ async def calculate_monthly_awards(chat_id: int, year: int, month: int) -> list[
                     survival_count[uid] = survival_count.get(uid, 0) + 1
 
         if survival_count:
-            best_uid = max(survival_count, key=survival_count.get)
+            best_uid = max(survival_count, key=survival_count.__getitem__)
             user_row = await db.fetch(
                 'SELECT first_name, username FROM "User" WHERE user_id=$1 AND chat_id=$2',
                 best_uid, chat_id,
@@ -197,6 +197,9 @@ async def cmd_awards_all(message: Message):
 
 @router.callback_query(F.data == "stats:awards")
 async def cb_stats_awards(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     now = now_kyiv()
     awards = await awards_repo.get_awards(callback.message.chat.id, now.year, now.month)
     text = format_awards_list(awards)

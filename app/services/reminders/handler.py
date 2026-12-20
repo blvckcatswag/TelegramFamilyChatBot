@@ -5,8 +5,9 @@ from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from .service import ReminderService, parse_reminder_time
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.bot.keyboards.inline import reminder_delete_kb, back_to_menu_kb, reminders_menu_kb
-from app.utils.helpers import now_kyiv, safe_edit_text, safe_edit_reply_markup
+from app.utils.helpers import accessible_message, now_kyiv, safe_edit_text, safe_edit_reply_markup
 
 router = Router()
 
@@ -28,6 +29,9 @@ async def cmd_remind(message: Message, state: FSMContext):
 
 @router.callback_query(F.data == "remind:create")
 async def cb_remind_create(callback: CallbackQuery, state: FSMContext):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await state.clear()
     await state.set_state(ReminderForm.waiting_text)
     await safe_edit_text(
@@ -41,6 +45,8 @@ async def cb_remind_create(callback: CallbackQuery, state: FSMContext):
 
 @router.message(ReminderForm.waiting_text)
 async def process_reminder_text(message: Message, state: FSMContext):
+    if message.from_user is None:
+        return
     text = message.text.strip() if message.text else ""
     if not text:
         await message.answer("❌ Текст напоминания не может быть пустым.")
@@ -111,6 +117,9 @@ async def cmd_reminders(message: Message, reminder_service: ReminderService):
 
 @router.callback_query(F.data == "remind:list")
 async def cb_remind_list(callback: CallbackQuery, reminder_service: ReminderService):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     reminders = await reminder_service.list_active(callback.message.chat.id)
     if not reminders:
         await safe_edit_text(
@@ -129,6 +138,9 @@ async def cb_remind_list(callback: CallbackQuery, reminder_service: ReminderServ
 
 @router.callback_query(F.data.startswith("remind:del:"))
 async def cb_remind_delete(callback: CallbackQuery, reminder_service: ReminderService):
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     reminder_id = int(callback.data.split(":")[2])
     chat_id = callback.message.chat.id
     if not await reminder_service.delete(reminder_id, chat_id, callback.from_user.id):

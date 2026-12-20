@@ -2,17 +2,20 @@ from aiogram import Router, F
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 
+from app.texts.core import BUTTON_UNAVAILABLE
 from app.services.quotes.views import render_quote
 from app.db.repositories import quotes as quotes_repo
 from app.db.repositories import settings as settings_repo
 from app.bot.keyboards.inline import quotes_menu_kb, back_to_menu_kb
-from app.utils.helpers import mention_user, safe_edit_text
+from app.utils.helpers import accessible_message, mention_user, safe_edit_text
 
 router = Router()
 
 
 @router.message(Command("quote"))
 async def cmd_quote(message: Message):
+    if message.from_user is None:
+        return
     if not message.reply_to_message:
         await message.answer(
             "💬 Чтобы сохранить цитату, ответь на сообщение командой /quote"
@@ -62,6 +65,8 @@ async def cmd_quote_random(message: Message):
 
 @router.message(Command("quote_last"))
 async def cmd_quote_last(message: Message):
+    if message.text is None:
+        return
     args = message.text.split()
     n = 5
     if len(args) > 1:
@@ -85,6 +90,9 @@ async def cmd_quote_last(message: Message):
 
 @router.callback_query(F.data == "quote:random")
 async def cb_quote_random(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     quote = await quotes_repo.get_random_quote(callback.message.chat.id)
     if not quote:
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())
@@ -100,6 +108,9 @@ async def cb_quote_random(callback: CallbackQuery):
 
 @router.callback_query(F.data == "quote:last")
 async def cb_quote_last(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     quotes = await quotes_repo.get_last_quotes(callback.message.chat.id, 5)
     if not quotes:
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())
@@ -115,6 +126,9 @@ async def cb_quote_last(callback: CallbackQuery):
 
 @router.callback_query(F.data == "quote:counts")
 async def cb_quote_counts(callback: CallbackQuery):
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     counts = await quotes_repo.get_quote_counts(callback.message.chat.id)
     if not counts:
         await safe_edit_text(callback.message, "💬 Нет цитат.", reply_markup=quotes_menu_kb())

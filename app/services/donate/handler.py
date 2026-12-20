@@ -9,6 +9,8 @@ from aiogram.types import (
     LabeledPrice, Message, PreCheckoutQuery,
 )
 
+from app.texts.core import BUTTON_UNAVAILABLE
+from app.utils.helpers import accessible_message
 from app.config import settings as cfg
 from app.bot.keyboards.reply import kb_start
 
@@ -70,6 +72,9 @@ async def cmd_donate_command(message: Message) -> None:
 
 @router.callback_query(F.data.regexp(r"^donate:stars:\d+$"))
 async def cb_donate_stars(callback: CallbackQuery) -> None:
+    if not callback.data or not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     amount = int(callback.data.split(":")[2])
     await _send_stars_invoice(callback.message.chat.id, amount, callback.bot)
     await callback.answer()
@@ -77,6 +82,9 @@ async def cb_donate_stars(callback: CallbackQuery) -> None:
 
 @router.callback_query(F.data == "donate:stars:custom")
 async def cb_donate_custom(callback: CallbackQuery, state: FSMContext) -> None:
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await state.set_state(DonateForm.waiting_custom_amount)
     await callback.message.answer("✏️ Напиши сколько звёзд хочешь задонатить (от 1 до 2500):")
     await callback.answer()
@@ -97,6 +105,9 @@ async def process_custom_amount(message: Message, state: FSMContext) -> None:
 
 @router.callback_query(F.data == "donate:crypto")
 async def cb_donate_crypto(callback: CallbackQuery) -> None:
+    if not accessible_message(callback.message):
+        await callback.answer(BUTTON_UNAVAILABLE)
+        return
     await callback.message.answer(
         "🪙 <b>Крипто-адреса для доната</b>\n\n"
         f"<b>USDT TRC20:</b>\n<code>{cfg.CRYPTO_USDT_TRC20}</code>\n\n"
@@ -114,6 +125,8 @@ async def pre_checkout(query: PreCheckoutQuery) -> None:
 
 @router.message(F.successful_payment)
 async def on_successful_payment(message: Message) -> None:
+    if message.from_user is None or message.successful_payment is None:
+        return
     stars = message.successful_payment.total_amount
     logger.info("Donation: %s stars from user %s", stars, message.from_user.id)
 
@@ -122,7 +135,7 @@ async def on_successful_payment(message: Message) -> None:
         reply_markup=kb_start(),
     )
 
-    if cfg.SUPERADMIN_ID:
+    if cfg.SUPERADMIN_ID and message.bot is not None:
         user = message.from_user
         user_info = f"@{user.username}" if user.username else user.first_name
         try:

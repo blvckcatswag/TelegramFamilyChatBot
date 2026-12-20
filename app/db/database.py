@@ -3,9 +3,12 @@ Unified database layer: PostgreSQL (asyncpg) for production, SQLite (aiosqlite) 
 
 All queries use $1, $2 style placeholders. For SQLite they are auto-converted to ?.
 """
+import logging
 import re
 from contextlib import asynccontextmanager
-import logging
+
+import aiosqlite
+import asyncpg
 
 logger = logging.getLogger(__name__)
 
@@ -14,8 +17,8 @@ _db: "Database | None" = None
 
 class Database:
     def __init__(self):
-        self._pg_pool = None
-        self._sqlite = None
+        self._pg_pool: asyncpg.Pool | None = None
+        self._sqlite: aiosqlite.Connection | None = None
         self._is_postgres = False
         self._in_transaction = False
 
@@ -25,12 +28,10 @@ class Database:
 
     async def connect(self, url: str):
         if url.startswith("postgresql") or url.startswith("postgres://"):
-            import asyncpg
             self._pg_pool = await asyncpg.create_pool(url, min_size=2, max_size=10)
             self._is_postgres = True
             logger.info("Connected to PostgreSQL")
         else:
-            import aiosqlite
             path = url.replace("sqlite:///", "")
             self._sqlite_path = path
             self._sqlite = await aiosqlite.connect(path)
@@ -48,6 +49,18 @@ class Database:
             await self._sqlite.close()
             self._sqlite = None
 
+    @property
+    def _pool(self) -> asyncpg.Pool:
+        if self._pg_pool is None:
+            raise RuntimeError("PostgreSQL pool is not connected")
+        return self._pg_pool
+
+    @property
+    def _connection(self) -> aiosqlite.Connection:
+        if self._sqlite is None:
+            raise RuntimeError("SQLite database is not connected")
+        return self._sqlite
+
     def _q(self, query: str, args: tuple = ()) -> tuple[str, tuple]:
         """Convert $1,$2 placeholders to ? for SQLite, expanding args for reused params."""
         if self._is_postgres:
@@ -63,11 +76,11 @@ class Database:
         """Fetch multiple rows as list of dicts."""
         query, args = self._q(query, args)
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn:
-                rows = await conn.fetch(query, *args)
-                return [dict(r) for r in rows]
+            async with self._pool.acquire() as conn:
+                records = await conn.fetch(query, *args)
+                return [dict(r) for r in records]
         else:
-            cursor = await self._sqlite.execute(query, args)
+            cursor = await self._connection.execute(query, args)
             rows = await cursor.fetchall()
             await cursor.close()
             return [dict(r) for r in rows]
@@ -76,11 +89,11 @@ class Database:
         """Fetch single row as dict or None."""
         query, args = self._q(query, args)
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn:
-                row = await conn.fetchrow(query, *args)
-                return dict(row) if row else None
+            async with self._pool.acquire() as conn:
+                record = await conn.fetchrow(query, *args)
+                return dict(record) if record else None
         else:
-            cursor = await self._sqlite.execute(query, args)
+            cursor = await self._connection.execute(query, args)
             row = await cursor.fetchone()
             await cursor.close()
             return dict(row) if row else None
@@ -89,10 +102,10 @@ class Database:
         """Fetch single value from first column of first row."""
         query, args = self._q(query, args)
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn:
+            async with self._pool.acquire() as conn:
                 return await conn.fetchval(query, *args)
         else:
-            cursor = await self._sqlite.execute(query, args)
+            cursor = await self._connection.execute(query, args)
             row = await cursor.fetchone()
             await cursor.close()
             return row[0] if row else None
@@ -101,7 +114,7 @@ class Database:
         """Execute query. For INSERT RETURNING, returns the id."""
         query, args = self._q(query, args)
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn:
+            async with self._pool.acquire() as conn:
                 if "RETURNING" in query.upper():
                     return await conn.fetchval(query, *args)
                 await conn.execute(query, *args)
@@ -110,17 +123,17 @@ class Database:
             # Strip RETURNING clause for SQLite — use lastrowid instead
             if "RETURNING" in query.upper():
                 query = re.sub(r'\s+RETURNING\s+\S+', '', query, flags=re.IGNORECASE)
-            cursor = await self._sqlite.execute(query, args)
+            cursor = await self._connection.execute(query, args)
             await cursor.close()
             if not self._in_transaction:
-                await self._sqlite.commit()
+                await self._connection.commit()
             return cursor.lastrowid
 
     @asynccontextmanager
     async def transaction(self):
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn, conn.transaction():
-                yield conn
+            async with self._pool.acquire() as pg, pg.transaction():
+                yield pg
             return
         # Isolate the writes from commits on the shared SQLite connection.
         conn = self
@@ -128,13 +141,13 @@ class Database:
             conn = Database()
             await conn.connect("sqlite:///" + self._sqlite_path)
         try:
-            await conn._sqlite.execute("BEGIN IMMEDIATE")
+            await conn._connection.execute("BEGIN IMMEDIATE")
             conn._in_transaction = True
             try:
                 yield conn
-                await conn._sqlite.commit()
+                await conn._connection.commit()
             except BaseException:
-                await conn._sqlite.rollback()
+                await conn._connection.rollback()
                 raise
             finally:
                 conn._in_transaction = False
@@ -147,15 +160,15 @@ class Database:
         if self._is_postgres:
             return await self.fetchval(query, *args)
         query, args = self._q(query, args)
-        async with self._sqlite.execute(query, args) as cursor:
+        async with self._connection.execute(query, args) as cursor:
             row = await cursor.fetchone()
-        await self._sqlite.commit()
+        await self._connection.commit()
         return row[0] if row else None
 
     async def execute_many(self, query: str, args_list: list):
         """Execute query multiple times with different args."""
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn:
+            async with self._pool.acquire() as conn:
                 await conn.executemany(query, args_list)
         else:
             converted_query, _ = self._q(query)
@@ -166,17 +179,17 @@ class Database:
                 ]
             else:
                 new_args_list = args_list
-            await self._sqlite.executemany(converted_query, new_args_list)
-            await self._sqlite.commit()
+            await self._connection.executemany(converted_query, new_args_list)
+            await self._connection.commit()
 
     async def execute_script(self, script: str):
         """Execute raw DDL script (used only for init_db)."""
         if self._is_postgres:
-            async with self._pg_pool.acquire() as conn:
+            async with self._pool.acquire() as conn:
                 await conn.execute(script)
         else:
-            await self._sqlite.executescript(script)
-            await self._sqlite.commit()
+            await self._connection.executescript(script)
+            await self._connection.commit()
 
 
 async def get_db() -> Database:

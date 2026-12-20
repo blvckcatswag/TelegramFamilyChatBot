@@ -1,12 +1,18 @@
 from datetime import datetime, date
 from zoneinfo import ZoneInfo
+from typing import TypeGuard
 
 from aiogram.exceptions import TelegramBadRequest
-from aiogram.types import Message as AiogramMessage
+from aiogram.types import InaccessibleMessage, Message as AiogramMessage
 
 from app.config import settings as cfg
 
 KYIV_TZ = ZoneInfo(cfg.DEFAULT_TIMEZONE)
+
+
+def accessible_message(message: AiogramMessage | InaccessibleMessage | None) -> TypeGuard[AiogramMessage]:
+    """У старой или inline-кнопки может не быть доступного сообщения."""
+    return message is not None and not isinstance(message, InaccessibleMessage)
 
 
 def now_kyiv() -> datetime:
