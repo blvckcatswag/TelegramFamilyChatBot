@@ -39,6 +39,7 @@ async def test_group_selection(monkeypatch):
     try:
         monkeypatch.setattr(power, "fetch", AsyncMock(return_value={"demo": False}))
         schedule = AsyncMock(return_value=("🟢 Свет есть", None))
+        monkeypatch.setattr(power, "queue_schedule", AsyncMock(return_value=None))
         monkeypatch.setattr(power, "schedule", schedule)
         text, kb = await power.render(-1, 2, {})
         assert "Полтава · нажмите" in text and schedule.await_count == 2
