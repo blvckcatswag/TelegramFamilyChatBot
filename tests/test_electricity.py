@@ -41,12 +41,12 @@ async def test_selection(monkeypatch):
         monkeypatch.setattr(power, "fetch", AsyncMock(return_value={"demo": True}))
         await power.show(message, 2)
         text = message.answer.await_args.args[0]
-        assert "Полтава · 4.2" in text and "Одесса · 3.1" in text
+        assert "Полтава · 4.2" in text and "Одесса" not in text
         assert "Нет подтверждённых данных" in text
         assert "уточните" not in text
-        assert "soe.com.ua" in str(message.answer.await_args.kwargs["reply_markup"])
+        assert "soe.com.ua" not in str(message.answer.await_args.kwargs["reply_markup"])
         summary = await power.morning_summary(1, {})
-        assert len(summary.splitlines()) == 4
+        assert len(summary.splitlines()) == 2
         assert "Полтава 4.2 · ⚪ нет данных" in summary
         assert power.brief_status("🟢 Свет есть\n15:00 · 🔴 Света нет (через 2 ч)") == "🟢 → 🔴 в 15:00"
         bot = AsyncMock()
@@ -104,8 +104,9 @@ async def test_outage_alerts(monkeypatch):
     await init_db("sqlite:///:memory:")
     try:
         db = await get_db()
-        await db.execute("INSERT INTO ElectricityCard VALUES (1,2,3)")
-        await set_muted(1, "ok", True)
+        await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
+        await db.execute("INSERT INTO ElectricityCard VALUES (-1,2,3)")
+        await set_muted(-1, "ok", True)
         await power.refresh_cards(bot)
         text = bot.send_message.await_args.args[1]
         assert "Одесса · 3.1" in text and "30 мин" in text
@@ -114,7 +115,7 @@ async def test_outage_alerts(monkeypatch):
         await power.refresh_cards(bot)
         assert bot.send_message.await_count == 2
         assert "ОБНОВЛЕНИЕ ГРАФИКА" in bot.send_message.await_args.args[1]
-        await set_muted(1, "ok", False)
+        await set_muted(-1, "ok", False)
         await power.refresh_cards(bot)
         assert bot.send_message.await_count == 3
         assert "Ахтырка" in bot.send_message.await_args.args[1]

@@ -34,6 +34,8 @@ def test_sumy():
 async def test_fallback_when_primary_down(monkeypatch):
     await init_db("sqlite:///:memory:")
     try:
+        db = await power.get_db()
+        await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
         monkeypatch.setattr(power, "fetch", AsyncMock(side_effect=TimeoutError))
         async def backup(session, operator, line, now):
             if operator == "sumyoblenergo":

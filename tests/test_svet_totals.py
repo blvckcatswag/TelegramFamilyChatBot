@@ -37,6 +37,8 @@ def test_dst(month, day, length):
 async def test_group_selection(monkeypatch):
     await init_db("sqlite:///:memory:")
     try:
+        db = await power.get_db()
+        await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
         monkeypatch.setattr(power, "fetch", AsyncMock(return_value={"demo": False}))
         schedule = AsyncMock(return_value=("🟢 Свет есть", None))
         monkeypatch.setattr(power, "queue_schedule", AsyncMock(return_value=None))
@@ -61,8 +63,8 @@ async def test_group_selection(monkeypatch):
         await power.save(-1, 3, "pl", "3.2")
         assert "Полтава 6.2" in await power.render(-1, 2, {}, compact=True)
         assert "Полтава 3.2" in await power.morning_summary(-1, {})
-        assert "Полтава · выберите" in await power.morning_summary(-2, {})
-        assert "Полтава · выберите" in await power.morning_summary(99, {})
+        assert await power.morning_summary(-2, {}) == ""
+        assert await power.morning_summary(99, {}) == ""
         cb.data = "sv:pl:9.9"
         await power.choose(cb)
         cb.answer.assert_awaited_with("Неизвестная линия")

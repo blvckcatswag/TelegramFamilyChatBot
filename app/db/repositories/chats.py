@@ -90,6 +90,8 @@ async def migrate_chat(old_chat_id: int, new_chat_id: int) -> None:
     # Migrate all child tables
     child_tables = [
         '"User"', "WeatherCity", "Reminder", "Birthday",
+        "ElectricityFamily", "ElectricityLine", "ElectricityCard", "ElectricityMute",
+        "ElectricityAlert", "ElectricityPlan",
         "GameCactus", "GameCat", "Duel", "Roulette", "RouletteActiveGame",
         "TranslatorLog", "MuteLog", "MessageAuthor",
         "MessageReaction", "MonthlyAward", "AwardPeriod", "GameMonth", "Feedback",

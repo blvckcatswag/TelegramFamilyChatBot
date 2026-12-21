@@ -39,7 +39,7 @@ async def broadcast_weather(bot: Bot):
             text = await asyncio.wait_for(get_weather_for_chat(chat_id), timeout=30)
             try:
                 summary = await asyncio.wait_for(morning_summary(chat_id, power_cache), timeout=10)
-                if len(text) + len(summary) < 4000:
+                if summary and len(text) + len(summary) < 4000:
                     text += "\n\n" + summary
             except Exception:
                 logger.exception("Morning electricity summary unavailable for %s", chat_id)

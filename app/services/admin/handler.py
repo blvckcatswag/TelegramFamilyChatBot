@@ -9,7 +9,6 @@ from app.services.access import AccessPolicy
 from app.db.repositories import chats as chats_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import users as users_repo
-from app.bot.keyboards.reply import kb_start
 
 router = Router()
 
@@ -23,7 +22,7 @@ WELCOME_MESSAGE = (
     "🎂 Дни рождения\n"
     "🏆 Ежемесячные награды\n\n"
     "❗ <b>Важно:</b> для мута в играх выдайте боту права администратора.\n\n"
-    "👉 Нажми <b>Открыть меню</b> или /help для полного списка."
+    "👉 Отправь /start для личной клавиатуры или /help для списка команд."
 )
 
 
@@ -54,7 +53,7 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot):
         await users_repo.assign_owner(chat_id, creator.id)
 
     try:
-        await bot.send_message(chat_id, WELCOME_MESSAGE, reply_markup=kb_start(), parse_mode="HTML")
+        await bot.send_message(chat_id, WELCOME_MESSAGE, parse_mode="HTML")
     except Exception:
         pass
 

@@ -24,7 +24,7 @@ from app.bot.keyboards.inline import (
 )
 
 from app.utils.helpers import accessible_message, mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
-from app.bot.keyboards.reply import kb_start
+from app.bot.keyboards.reply import answer_menu, kb_start
 from app.texts.core import BUTTON_UNAVAILABLE, WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
 
 logger = logging.getLogger(__name__)
@@ -83,17 +83,17 @@ async def on_migrate_to_chat_id(message: Message) -> None:
 @router.message(Command("cancel"), ~StateFilter(default_state))
 async def cmd_cancel(message: Message, state: FSMContext):
     await state.clear()
-    await message.answer(CANCEL_OK, reply_markup=kb_start(), parse_mode="HTML")
+    await answer_menu(message, CANCEL_OK, reply_markup=kb_start(), parse_mode="HTML")
 
 
 @router.message(Command("cancel"), StateFilter(default_state))
 async def cmd_cancel_idle(message: Message):
-    await message.answer(CANCEL_NOTHING, reply_markup=kb_start(), parse_mode="HTML")
+    await answer_menu(message, CANCEL_NOTHING, reply_markup=kb_start(), parse_mode="HTML")
 
 
 @router.message(Command("start"))
 async def cmd_start(message: Message):
-    await message.answer(WELCOME_TEXT, reply_markup=kb_start(), parse_mode="HTML")
+    await answer_menu(message, WELCOME_TEXT, reply_markup=kb_start(), parse_mode="HTML")
 
 
 @router.message(Command("menu"))
