@@ -35,7 +35,7 @@ async def access(tmp_path):
 
 def message(chat_id=-1, user_id=10, text=""):
     return SimpleNamespace(
-        chat=SimpleNamespace(id=chat_id, type="group"),
+        chat=SimpleNamespace(id=chat_id, type="group"), message_id=42, sender_chat=None,
         from_user=SimpleNamespace(id=user_id), text=text, answer=AsyncMock(),
         edit_text=AsyncMock(), edit_reply_markup=AsyncMock(),
     )

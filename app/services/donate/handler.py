@@ -12,7 +12,7 @@ from aiogram.types import (
 from app.texts.core import BUTTON_UNAVAILABLE
 from app.utils.helpers import accessible_message
 from app.config import settings as cfg
-from app.bot.keyboards.reply import kb_start
+from app.bot.keyboards.reply import answer_menu, kb_start
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -130,7 +130,8 @@ async def on_successful_payment(message: Message) -> None:
     stars = message.successful_payment.total_amount
     logger.info("Donation: %s stars from user %s", stars, message.from_user.id)
 
-    await message.answer(
+    await answer_menu(
+        message,
         f"🙏 Спасибо за {stars} ⭐! Это очень приятно и помогает.",
         reply_markup=kb_start(),
     )

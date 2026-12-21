@@ -95,6 +95,9 @@ async def test_render_caches_backup_and_reports_source(monkeypatch, integration_
     backup = AsyncMock(side_effect=fallback)
     monkeypatch.setattr(power, "queue_schedule", backup)
     cache = {}
+    db = await power.get_db()
+    await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
+    await power.save(-2, 5, "od", "3.1")
     for chat in (-1, -2):
         text, _ = await power.render(chat, 5, cache)
         assert "Одесса · 3.1" in text and "13:00–17:00" in text

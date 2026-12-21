@@ -1,6 +1,23 @@
-from aiogram.types import KeyboardButton, ReplyKeyboardMarkup
+from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup, ReplyParameters
 
 from . import labels
+
+
+async def answer_menu(message: Message, text: str, *, reply_markup: ReplyKeyboardMarkup,
+                      parse_mode: str | None = "HTML") -> None:
+    """В группе Telegram адресует selective-клавиатуру автору исходного сообщения."""
+    if message.chat.type in ("group", "supergroup"):
+        # Telegram также адресует клавиатуру всем упомянутым в тексте пользователям.
+        if message.sender_chat or not message.from_user or "@" in text or "tg://user" in text:
+            await message.answer(text, parse_mode=parse_mode)
+            return
+        await message.answer(
+            text, parse_mode=parse_mode,
+            reply_markup=reply_markup.model_copy(update={"selective": True}),
+            reply_parameters=ReplyParameters(message_id=message.message_id, allow_sending_without_reply=False),
+        )
+        return
+    await message.answer(text, reply_markup=reply_markup, parse_mode=parse_mode)
 
 
 def _keyboard(placeholder: str, *rows: tuple[str, ...]) -> ReplyKeyboardMarkup:

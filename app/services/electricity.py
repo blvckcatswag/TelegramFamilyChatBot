@@ -13,22 +13,20 @@ from app.utils.helpers import accessible_message
 from app.bot.keyboards.labels import ELECTRICITY
 from aiogram import F, Router
 from aiogram.filters import Command, CommandObject
-from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
+from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
 from app.db.database import get_db
+from app.services.access import AccessPolicy
+from app.services.electricity_locations import (
+    CITIES, FAMILY_CITIES, LINES as LINES, available_lines, line_menu, location_menu,
+)
 from app.services.kolybude import REGIONS, queue_schedule
 from app.services.electricity_alerts import changes, muted_cities, notify, set_muted
 
 router = Router(name="electricity")
 KYIV = ZoneInfo("Europe/Kyiv")
 API = "https://svitlopulse.andrewboyko.name/api/v1"
-CITIES = {
-    "od": ("Одесса", "dtek-oem", "3.1"),
-    "ok": ("Ахтырка", "sumyoblenergo", "5.1"),
-    "pl": ("Полтава", "poltavaoblenergo", None),
-}
-LINES = [f"{n}.{part}" for n in range(1, 7) for part in (1, 2)]
 STATUS = {"on": "🟢 Свет есть", "off": "🔴 Света нет",
           "maybe": "🟡 Возможно отключение", "unknown": "⚪ Нет данных"}
 
@@ -151,22 +149,29 @@ async def with_backup(session, operator, line, now, primary):
     return primary
 
 
+async def is_family(chat: int) -> bool:
+    if chat >= 0:
+        return False
+    db = await get_db()
+    return chat == await db.fetchval("SELECT chat_id FROM ElectricityFamily WHERE singleton=1")
+
+
 async def save(chat, user, city, line):
     db = await get_db()
-    # Telegram user IDs are positive. Row 0 holds the group's last explicit Poltava choice.
-    if city == "pl" and chat < 0:
-        await db.execute(
-            """INSERT INTO ElectricityLine(chat_id,user_id,city,line)
-               VALUES ($1,$2,$3,$4), ($5,0,$6,$7)
-               ON CONFLICT(chat_id,user_id,city) DO UPDATE SET line=excluded.line""",
-            chat, user, city, line, chat, city, line,
-        )
-        return
-    await db.execute(
-        """INSERT INTO ElectricityLine(chat_id,user_id,city,line) VALUES ($1,$2,$3,$4)
-           ON CONFLICT(chat_id,user_id,city) DO UPDATE SET line=excluded.line""",
-        chat, user, city, line,
-    )
+    family = await is_family(chat)
+    upsert = """INSERT INTO ElectricityLine(chat_id,user_id,city,line) VALUES ($1,$2,$3,$4)
+                ON CONFLICT(chat_id,user_id,city) DO UPDATE SET line=excluded.line"""
+    async with db.transaction() as conn:
+        if not family:
+            # В обычном чате смена региона заменяет линию только этого пользователя.
+            await conn.execute(
+                "DELETE FROM ElectricityLine WHERE chat_id=$1 AND user_id=$2 AND city<>$3",
+                chat, user, city,
+            )
+        await conn.execute(upsert, chat, user, city, line)
+        if family and city == "pl":
+            # Общая линия Полтавы для тех, кто не выбирал свою.
+            await conn.execute(upsert, chat, 0, city, line)
 
 
 def brief_status(result):
@@ -187,13 +192,33 @@ async def morning_summary(chat, cache):
     return await render(chat, user or 0, cache, compact=True)
 
 
-async def render(chat, user, cache, *, compact=False, candidates=None):
+async def selected_lines(chat, user):
     db = await get_db()
+    family = await is_family(chat)
+    if not family and not user:
+        return False, {}
     saved = await db.fetch(
-        "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id IN (0,$2) ORDER BY user_id",
-        chat, user,
+        "SELECT city,line FROM ElectricityLine WHERE chat_id=$1 AND user_id IN ($2,$3) ORDER BY user_id",
+        chat, user, 0 if family else user,
     )
-    choices = {row["city"]: row["line"] for row in saved}
+    choices = {key: CITIES[key][2] for key in FAMILY_CITIES} if family else {}
+    for row in saved:
+        key = row["city"]
+        if key in CITIES and row["line"] in available_lines(key):
+            choices[key] = row["line"]
+    return family, choices
+
+
+async def render(chat, user, cache, *, compact=False, candidates=None):
+    family, choices = await selected_lines(chat, user)
+    return await render_choices(chat, family, choices, cache, compact=compact, candidates=candidates)
+
+
+async def render_choices(chat, family, choices, cache, *, compact=False, candidates=None):
+    if not choices:
+        if compact:
+            return ""
+        return "⚡ Выберите город или область, затем свою линию.", location_menu()
     now = datetime.now(KYIV)
     rows = [f"⚡ По графику · {now:%d.%m %H:%M} (Киев)"]
     kb = InlineKeyboardBuilder()
@@ -218,33 +243,29 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
             return cache[op, line][0]
 
         results = await asyncio.gather(*(
-            lookup(op, choices.get(key, default))
-            for key, (_, op, default) in CITIES.items()
+            lookup(CITIES[key][1], line) for key, line in choices.items()
         ))
     if compact:
         lines = ["⚡ <b>Свет по графику</b> · /bot_svet"]
-        for (key, (city, _, default)), result in zip(CITIES.items(), results):
-            line = choices.get(key, default)
-            if key == "pl" and key not in choices:
-                lines.append("Полтава · выберите линию")
-                continue
-            lines.append(f"{city} {line} · {brief_status(result)}")
+        for (key, line), result in zip(choices.items(), results):
+            city = CITIES[key][0]
+            lines.append(f"{city} {line} · {brief_status(result)}" if line else f"{city} · выберите линию")
         return "\n".join(lines)
 
-    for (key, (city, _, default)), result in zip(CITIES.items(), results):
-        if key == "pl" and key not in choices:
-            rows.append("Полтава · нажмите «Полтава» и выберите очередь")
-            kb.button(text=city, callback_data=f"sv:{key}")
+    for (key, line), result in zip(choices.items(), results):
+        city = CITIES[key][0]
+        kb.button(text=city, callback_data=f"sv:{key}")
+        if not line:
+            rows.append(f"{city} · нажмите «{city}» и выберите очередь")
             continue
         if key == "ok" and result.startswith("⚪"):
             result += " · Проверьте адрес в Сумыоблэнерго ↓"
-        rows.append(f"{city} · {choices.get(key, default)}\n{result}")
-        kb.button(text=city, callback_data=f"sv:{key}")
+        rows.append(f"{city} · {line}\n{result}")
     muted = await muted_cities(chat)
-    for key, (city, op, default) in CITIES.items():
-        line = choices.get(key, default)
-        if key == "pl" and key not in choices:
-            kb.button(text="Выбрать линию", callback_data="sv:pl")
+    for key, line in choices.items():
+        city, op, _ = CITIES[key]
+        if not line:
+            kb.button(text="Выбрать линию", callback_data=f"sv:{key}")
             continue
         enabled = key not in muted
         icon = "🔔" if enabled else "🔕"
@@ -253,13 +274,17 @@ async def render(chat, user, cache, *, compact=False, candidates=None):
         if candidates is not None and data:
             candidates.append((key, city, line, data))
     rows.append("🔔 Изменения графика и за 30 мин до отключения · нажмите, чтобы изменить для всего чата.")
+    if not family:
+        kb.button(text="Сменить город или область", callback_data="sv:locations")
     kb.button(text="🔄 Обновить", callback_data="sv:refresh")
-    kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
-    kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
-    kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
-    rows.append("SvitloPulse и Коли буде · проверка каждые 15 мин. Возможны отклонения.\n"
-                "Выберите город для смены линии. Для Полтавы ваш выбор виден чату и используется, если своей линии нет.")
-    return "\n\n".join(rows), kb.adjust(3, 3, 1, 1, 2).as_markup()
+    if "ok" in choices:
+        kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
+        kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
+        kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
+    rows.append("Проверка каждые 15 мин. Возможны отклонения. Нажмите на город для смены линии.")
+    if family:
+        rows.append("Выбранная линия Полтавы используется в чате, если своей линии нет.")
+    return "\n\n".join(rows), kb.adjust(len(choices), len(choices), 1, 1, 2).as_markup()
 
 
 _locks: WeakValueDictionary[int, asyncio.Lock] = WeakValueDictionary()
@@ -285,10 +310,17 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
             owner = user
         # Explicit requests must be visible at the bottom of a busy chat.
         previous = card["message_id"] if card else None
-        target = None if message is not None else (previous or source_id)
+        target = None if message is not None else (source_id or previous)
         candidates: list[tuple[str, str, str, dict]] = []
-        text, markup = await render(chat, owner, {} if cache is None else cache,
-                                    candidates=candidates)
+        family, choices = await selected_lines(chat, owner)
+        text, markup = await render_choices(chat, family, choices, {} if cache is None else cache,
+                                            candidates=candidates)
+        if not choices and message is not None:
+            await message.answer(text, reply_markup=markup)
+            return
+        if not choices and user is not None and previous == target:
+            # Не сбрасываем активную карточку при нажатии другого участника.
+            return
         if target:
             try:
                 await bot.edit_message_text(chat_id=chat, message_id=target, text=text,
@@ -296,10 +328,14 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
             except (TelegramBadRequest, TelegramForbiddenError) as exc:
                 reason = str(exc).lower()
                 if isinstance(exc, TelegramForbiddenError) or "message to edit not found" in reason or "message can't be edited" in reason:
-                    await db.execute("DELETE FROM ElectricityCard WHERE chat_id=$1", chat)
+                    await db.execute("DELETE FROM ElectricityCard WHERE chat_id=$1 AND message_id=$2", chat, target)
                     return
                 elif "message is not modified" not in reason:
                     raise
+        if not choices:
+            if user is None:
+                await db.execute("DELETE FROM ElectricityCard WHERE chat_id=$1 AND message_id=$2", chat, target)
+            return
         if candidates and user is None:
             await notify(bot, chat, candidates, datetime.now(KYIV))
         if not target:
@@ -314,7 +350,7 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
             # Seed the first view without consuming a change before cron can announce it.
             for key, _, line, data in candidates:
                 await changes(chat, key, line, data, datetime.now(KYIV), seed=True)
-        if message is not None and previous and previous != target:
+        if user is not None and previous and previous != target:
             try:
                 await bot.edit_message_reply_markup(chat_id=chat, message_id=previous,
                                                     reply_markup=None)
@@ -344,16 +380,32 @@ async def refresh_cards(bot):
     return summarize(cache, CITIES, failures, datetime.now(KYIV))
 
 
+@router.message(Command("svet_family"))
+async def family_mode(message: Message, access: AccessPolicy):
+    if (not message.from_user or message.sender_chat
+            or not access.is_superadmin(message.from_user.id)):
+        return
+    if message.chat.type not in ("group", "supergroup"):
+        await message.answer("Отправьте /svet_family в семейной группе.")
+        return
+    db = await get_db()
+    await db.execute(
+        """INSERT INTO ElectricityFamily(singleton,chat_id) VALUES (1,$1)
+           ON CONFLICT(singleton) DO UPDATE SET chat_id=excluded.chat_id""", message.chat.id,
+    )
+    await show(message, message.from_user.id)
+
+
 @router.message(Command("bot_svet"))
 @router.message(F.text.casefold().in_({ELECTRICITY.casefold(), "бот свет", "бот світло", "bot svet"}))
 async def svet(message: Message, command: CommandObject | None = None):
     if message.from_user is None:
         return
     if command and command.args:
-        args = command.args.lower().replace(",", ".").split()
+        args = command.args.lower().replace(",", ".").rsplit(maxsplit=1)
         city = next((k for k, (name, _, _) in CITIES.items() if name.lower() == args[0]), None) if args else None
-        if len(args) != 2 or not city or args[1] not in LINES:
-            await message.answer("Пример: /bot_svet Одесса 3.1. Города: Одесса, Ахтырка, Полтава.")
+        if len(args) != 2 or not city or args[1] not in available_lines(city):
+            await message.answer("Выберите город или область, затем линию.", reply_markup=location_menu())
             return
         await save(message.chat.id, message.from_user.id, city, args[1])
     await show(message, message.from_user.id)
@@ -367,6 +419,21 @@ async def choose(callback: CallbackQuery):
     _, city, *args = callback.data.split(":")
     chat = callback.message.chat.id
     user = callback.from_user.id
+    if city == "locations" and not args:
+        await callback.answer("Выберите город или область")
+        markup = location_menu(back=True)
+    elif city in CITIES and not args:
+        await callback.answer(f"{CITIES[city][0]} · выберите линию")
+        markup = line_menu(city)
+    else:
+        markup = None
+    if markup is not None:
+        try:
+            await callback.message.edit_reply_markup(reply_markup=markup)
+        except TelegramBadRequest as exc:
+            if "message is not modified" not in str(exc).lower():
+                raise
+        return
     if city == "alert" and len(args) == 2 and args[0] in CITIES and args[1] in ("0", "1"):
         key, flag = args
         muted = flag == "1"
@@ -380,24 +447,16 @@ async def choose(callback: CallbackQuery):
         return
     if city == "refresh":
         await callback.answer()
-        await update_card(callback.bot, chat, user, source_id=callback.message.message_id)
+        db = await get_db()
+        owner = await db.fetchval(
+            "SELECT user_id FROM ElectricityCard WHERE chat_id=$1 AND message_id=$2",
+            chat, callback.message.message_id,
+        )
+        await update_card(callback.bot, chat, owner or user, source_id=callback.message.message_id)
         return
-    if city not in CITIES or (args and args[0] not in LINES):
+    if city not in CITIES or len(args) != 1 or args[0] not in available_lines(city):
         await callback.answer("Неизвестная линия")
         return
-    if args:
-        await save(chat, user, city, args[0])
-        await callback.answer("Линия сохранена")
-        await update_card(callback.bot, chat, user, source_id=callback.message.message_id)
-        return
-    await callback.answer(f"{CITIES[city][0]} · выберите линию")
-    kb = InlineKeyboardBuilder()
-    for line in LINES:
-        kb.button(text=line, callback_data=f"sv:{city}:{line}")
-    kb.button(text="Назад", callback_data="sv:refresh")
-    try:
-        markup = InlineKeyboardMarkup(inline_keyboard=kb.adjust(4, 4, 4, 1).export())
-        await callback.message.edit_reply_markup(reply_markup=markup)
-    except TelegramBadRequest as exc:
-        if "message is not modified" not in str(exc).lower():
-            raise
+    await save(chat, user, city, args[0])
+    await callback.answer("Линия сохранена")
+    await update_card(callback.bot, chat, user, source_id=callback.message.message_id)

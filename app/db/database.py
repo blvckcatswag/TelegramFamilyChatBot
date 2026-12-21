@@ -224,6 +224,9 @@ async def init_db(url: str | None = None) -> None:
         await _init_sqlite(_db)
 
     await _db.execute_script("""
+    CREATE TABLE IF NOT EXISTS ElectricityFamily (
+        singleton INTEGER PRIMARY KEY CHECK (singleton=1), chat_id BIGINT NOT NULL CHECK (chat_id<0)
+    );
     CREATE TABLE IF NOT EXISTS GameMonth (
         chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, period TEXT NOT NULL,
         kind TEXT NOT NULL, points BIGINT NOT NULL,

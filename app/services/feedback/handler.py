@@ -15,7 +15,7 @@ from app.services.access import AccessPolicy
 from app.db.repositories import feedback as feedback_repo
 from app.config import settings as cfg
 
-from app.bot.keyboards.reply import kb_start
+from app.bot.keyboards.reply import answer_menu, kb_start
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -184,7 +184,8 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
         except Exception:
             logger.exception("Не удалось отправить фидбек суперадмину")
 
-    await message.answer(
+    await answer_menu(
+        message,
         "✅ Спасибо! Сообщение отправлено разработчику.",
         reply_markup=kb_start(),
     )
