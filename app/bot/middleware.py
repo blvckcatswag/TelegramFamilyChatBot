@@ -1,5 +1,7 @@
 from typing import Any, Awaitable, Callable, Dict
 from collections import OrderedDict, deque
+from math import ceil
+from aiogram.exceptions import TelegramAPIError
 from time import monotonic
 
 from app.db.repositories import chats as chats_repo
@@ -81,6 +83,13 @@ class RateLimitMiddleware(BaseMiddleware):
         while times and times[0] <= now - self.window:
             times.popleft()
         if len(times) >= self.limit:
+            if isinstance(event, CallbackQuery):
+                wait = max(1, ceil(times[0] + self.window - now))
+                try:
+                    await event.answer(f"Слишком часто. Повтори через {wait} с.")
+                except TelegramAPIError:
+                    # Telegram может отклонить ответ на устаревшую кнопку.
+                    pass
             return
         times.append(now)
         return await handler(event, data)

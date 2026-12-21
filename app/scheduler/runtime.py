@@ -4,6 +4,7 @@ from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
 from app.services.games.roulette.service import RouletteService
+from app.services.power_report import POLL_MINUTES
 from app.utils.helpers import KYIV_TZ, now_kyiv
 
 from . import jobs
@@ -36,7 +37,7 @@ async def start_scheduler(bot: Bot, timers: Timers, weather_time: str, roulette:
 
 
 def setup_cron_jobs(s: AsyncIOScheduler, weather_time: str):
-    s.add_job(jobs.refresh_cards, "cron", minute="*/15", id="electricity_refresh",
+    s.add_job(jobs.refresh_cards, "cron", minute=f"*/{POLL_MINUTES}", id="electricity_refresh",
               replace_existing=True, max_instances=1, coalesce=True)
 
     # Weather broadcast — every day at configured time (Kyiv time)

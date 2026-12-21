@@ -8,6 +8,7 @@ from datetime import datetime, timedelta
 from zoneinfo import ZoneInfo
 
 import aiohttp
+from app.services.power_report import POLL_MINUTES
 from app.texts.core import BUTTON_UNAVAILABLE
 from app.utils.helpers import accessible_message
 from app.bot.keyboards.labels import ELECTRICITY
@@ -281,7 +282,7 @@ async def render_choices(chat, family, choices, cache, *, compact=False, candida
         kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
         kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
         kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
-    rows.append("Проверка каждые 15 мин. Возможны отклонения. Нажмите на город для смены линии.")
+    rows.append(f"Проверка каждые {POLL_MINUTES} мин. Возможны отклонения. Нажмите на город для смены линии.")
     if family:
         rows.append("Выбранная линия Полтавы используется в чате, если своей линии нет.")
     return "\n\n".join(rows), kb.adjust(len(choices), len(choices), 1, 1, 2).as_markup()

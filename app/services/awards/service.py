@@ -7,18 +7,7 @@ from app.models.awards import Award, Month
 from app.utils.helpers import KYIV_TZ
 
 
-UNITS = {
-    "cactus_king": "см прироста",
-    "cat_lover": "очк. настроения",
-    "clean_master": "дел",
-    "duel_master": "побед",
-    "lucky_survivor": "выживаний",
-    "clown": "🤡",
-    "beloved": "реакций",
-    "yasno_master": "срабатываний",
-    "blackjack_wins": "побед",
-    "blackjack_profit": "кредитов прибыли",
-}
+from .wording import UNITS, format_value
 
 
 def survivors(games: list[dict]) -> Counter[int]:
@@ -42,13 +31,13 @@ class AwardsService:
             return []
         names = await repo.names(chat_id)
         result = []
-        for kind, unit in UNITS.items():
+        for kind in UNITS:
             candidates = [r for r in rows if r["kind"] == kind and r["user_id"] in names]
             if candidates:
                 # При равенстве баллов выбор не зависит от порядка строк в БД.
                 best = min(candidates, key=lambda r: (-r["points"], r["user_id"]))
                 uid = best["user_id"]
-                result.append(Award(kind, uid, f"{best['points']} {unit}", names[uid]))
+                result.append(Award(kind, uid, format_value(kind, best["points"]), names[uid]))
         return result
 
     async def recover(self, chat_id: int, now: datetime) -> None:

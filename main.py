@@ -18,6 +18,7 @@ from app.polling import PollingLockLost, polling_lock
 from app.db.database import init_db, close_db
 from app.db.repositories import users
 from app.services.access import AccessPolicy
+from app.diagnostics import measure_telegram
 from app.services.health import install_health
 from app.bot.middleware import RegisterMiddleware, RateLimitMiddleware
 from app.bot.error_handler import router as error_router
@@ -135,6 +136,7 @@ async def main():
         return
 
     bot = Bot(token=BOT_TOKEN, default=DefaultBotProperties(parse_mode=ParseMode.HTML))
+    bot.session.middleware(measure_telegram)
     try:
         async with polling_lock(cfg.DATABASE_URL, bot.id):
             try:
