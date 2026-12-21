@@ -3,6 +3,9 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta
 
 
+POLL_MINUTES = 5
+
+
 @dataclass(frozen=True)
 class PowerReport:
     cities: tuple[str, ...]

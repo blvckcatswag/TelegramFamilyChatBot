@@ -1,6 +1,7 @@
 from html import escape
 
 from app.models.awards import Award, Month
+from .wording import saved_value
 
 AWARD_TYPES = {
     "cactus_king": "🌵 Колючий садовод",
@@ -30,5 +31,5 @@ def render(month: Month, awards: list[Award], *, preview: bool = False) -> str:
 
 
 def from_rows(rows: list[dict]) -> list[Award]:
-    return [Award(r["award_type"], r["user_id"], r["value"] or "",
+    return [Award(r["award_type"], r["user_id"], saved_value(r["award_type"], r["value"] or ""),
                   r.get("first_name") or r.get("username") or "?") for r in rows]

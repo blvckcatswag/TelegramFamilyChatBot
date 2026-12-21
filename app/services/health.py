@@ -14,9 +14,11 @@ from apscheduler.schedulers.base import STATE_RUNNING
 
 from app.db.database import get_db
 from app.services.access import AccessPolicy
-from app.services.power_report import PowerReport
+from app.services.power_report import POLL_MINUTES, PowerReport
+from app.diagnostics import measure_action, timing_lines
 from app.utils.helpers import now_kyiv
 
+LATE_MINUTES = 2 * POLL_MINUTES
 DB_TIMEOUT = 2.0
 
 
@@ -67,10 +69,10 @@ class Health:
     def power_lines(self) -> list[str]:
         lines = ["", "⚡ Графики света · Киев"]
         if not self.checked:
-            late = monotonic() - self.started > 1200
-            return lines + ["🟡 Нет опроса более 20 мин" if late else "Первый опрос ещё не завершён"]
+            late = monotonic() - self.started > LATE_MINUTES * 60
+            return lines + [f"🟡 Нет опроса более {LATE_MINUTES} мин" if late else "Первый опрос ещё не завершён"]
         lines.append(f"Последняя проверка · {self.checked:%d.%m %H:%M}")
-        if now_kyiv() - self.checked > timedelta(minutes=20):
+        if now_kyiv() - self.checked > timedelta(minutes=LATE_MINUTES):
             lines.append("🟡 Опрос задерживается")
         if self.fresh:
             lines.append(f"Последний свежий ответ · {self.fresh:%d.%m %H:%M}")
@@ -105,7 +107,7 @@ class Health:
             times = sorted(self.samples)
             p50, p95 = (times[ceil(len(times) * p) - 1] for p in (0.50, 0.95))
             lines.append(f"Обработка p50 / p95 · {p50:.0f} / {p95:.0f} мс (последние {len(times)})")
-        return "\n".join(lines + self.power_lines())
+        return "\n".join(lines + timing_lines() + self.power_lines())
 
     async def command(self, message: Message, access: AccessPolicy):
         if message.from_user and access.is_private_superadmin(message.from_user.id, message.chat):
@@ -116,5 +118,7 @@ def install_health(dp: Dispatcher, scheduler) -> Health:
     health = Health(scheduler)
     scheduler.add_listener(health.on_job, EVENT_JOB_EXECUTED | EVENT_JOB_ERROR | EVENT_JOB_MISSED)
     dp.update.middleware(health.measure)
+    dp.message.middleware(measure_action)
+    dp.callback_query.middleware(measure_action)
     dp.message.register(health.command, Command("health"), flags={"health_probe": True})
     return health

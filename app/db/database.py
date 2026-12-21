@@ -10,9 +10,21 @@ from contextlib import asynccontextmanager
 import aiosqlite
 import asyncpg
 
+from app.diagnostics import timed_query
+
 logger = logging.getLogger(__name__)
 
 _db: "Database | None" = None
+
+
+class TransactionQueries:
+    """В транзакции PostgreSQL запросы идут напрямую через соединение."""
+
+    def __init__(self, connection):
+        self.fetch = timed_query(connection.fetch)
+        self.fetchrow = timed_query(connection.fetchrow)
+        self.fetchval = timed_query(connection.fetchval)
+        self.execute = timed_query(connection.execute)
 
 
 class Database:
@@ -72,6 +84,7 @@ class Database:
         new_query = re.sub(r'\$\d+', '?', query)
         return new_query, new_args
 
+    @timed_query
     async def fetch(self, query: str, *args) -> list[dict]:
         """Fetch multiple rows as list of dicts."""
         query, args = self._q(query, args)
@@ -85,6 +98,7 @@ class Database:
             await cursor.close()
             return [dict(r) for r in rows]
 
+    @timed_query
     async def fetchrow(self, query: str, *args) -> dict | None:
         """Fetch single row as dict or None."""
         query, args = self._q(query, args)
@@ -98,6 +112,7 @@ class Database:
             await cursor.close()
             return dict(row) if row else None
 
+    @timed_query
     async def fetchval(self, query: str, *args):
         """Fetch single value from first column of first row."""
         query, args = self._q(query, args)
@@ -110,6 +125,7 @@ class Database:
             await cursor.close()
             return row[0] if row else None
 
+    @timed_query
     async def execute(self, query: str, *args) -> int | None:
         """Execute query. For INSERT RETURNING, returns the id."""
         query, args = self._q(query, args)
@@ -133,7 +149,7 @@ class Database:
     async def transaction(self):
         if self._is_postgres:
             async with self._pool.acquire() as pg, pg.transaction():
-                yield pg
+                yield TransactionQueries(pg)
             return
         # Isolate the writes from commits on the shared SQLite connection.
         conn = self
@@ -155,16 +171,19 @@ class Database:
             if conn is not self:
                 await conn.close()
 
+    @timed_query
     async def write_returning(self, query: str, *args):
         """Return the first value of a conditional write, or None if no row matched."""
         if self._is_postgres:
-            return await self.fetchval(query, *args)
+            async with self._pool.acquire() as conn:
+                return await conn.fetchval(query, *args)
         query, args = self._q(query, args)
         async with self._connection.execute(query, args) as cursor:
             row = await cursor.fetchone()
         await self._connection.commit()
         return row[0] if row else None
 
+    @timed_query
     async def execute_many(self, query: str, args_list: list):
         """Execute query multiple times with different args."""
         if self._is_postgres:
@@ -182,6 +201,7 @@ class Database:
             await self._connection.executemany(converted_query, new_args_list)
             await self._connection.commit()
 
+    @timed_query
     async def execute_script(self, script: str):
         """Execute raw DDL script (used only for init_db)."""
         if self._is_postgres:
