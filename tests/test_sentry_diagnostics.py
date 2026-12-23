@@ -3,8 +3,9 @@ from unittest.mock import AsyncMock, MagicMock
 
 import pytest
 import sentry_sdk
-from aiogram.exceptions import TelegramRetryAfter
-from aiogram.methods import EditMessageText
+from aiogram.exceptions import TelegramNetworkError, TelegramRetryAfter, TelegramServerError
+from aiogram.methods import EditMessageText, GetUpdates
+from sentry_sdk.integrations.logging import EventHandler
 
 from app.bot import error_handler
 from main import sanitize_event
@@ -60,3 +61,42 @@ def test_plain_error_log_groups_by_call_site_without_message():
     result = sanitize_event({"message": "secret"}, {"log_record": record})
     assert "secret" not in str(result)
     assert result["fingerprint"] == ["bot-log", "app.scheduler.broadcasts.weekly_stats_job:42"]
+
+
+def test_polling_log_keeps_only_safe_diagnostics():
+    events = []
+    client = sentry_sdk.Client(
+        dsn="https://public@example.invalid/1", transport=events.append,
+        before_send=sanitize_event, default_integrations=False,
+    )
+    method = GetUpdates(offset=987654321)
+    with sentry_sdk.isolation_scope() as scope:
+        scope.set_client(client)
+        for error in (
+            TelegramServerError(method=method, message="Bad Gateway"),
+            TelegramNetworkError(method=method, message="private-text"),
+            RuntimeError("private-text"),
+        ):
+            record = logging.LogRecord(
+                "aiogram.dispatcher", logging.ERROR, "/private-path", 291,
+                "Failed to fetch updates - %s: %s", (type(error).__name__, error),
+                None, func="_listen_updates",
+            )
+            EventHandler().handle(record)
+    client.close()
+    assert len(events) == 3
+    for event, kind in zip(events, ["TelegramServerError", "TelegramNetworkError", "Unknown"]):
+        assert event["tags"]["telegram.method"] == "GetUpdates"
+        assert event["fingerprint"] == ["telegram-polling", kind]
+        assert kind in event["message"]
+        for secret in ("private-text", "private-path", "987654321", "RuntimeError"):
+            assert secret not in str(event)
+    assert "Bad Gateway" in events[0]["message"]
+
+
+def test_other_dispatcher_logs_remain_private():
+    record = logging.LogRecord("aiogram.dispatcher", logging.ERROR, "/secret", 42,
+                               "secret %s", ("secret",), None)
+    result = sanitize_event({"message": "secret"}, {"log_record": record})
+    assert "secret" not in str(result)
+    assert "telegram.method" not in result.get("tags", {})

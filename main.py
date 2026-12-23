@@ -4,7 +4,10 @@ import os
 import sys
 import logging
 from aiogram import Bot, Dispatcher
-from aiogram.exceptions import TelegramRetryAfter
+from aiogram.exceptions import (
+    TelegramConflictError, TelegramNetworkError, TelegramRetryAfter,
+    TelegramServerError, TelegramUnauthorizedError,
+)
 from aiogram.enums import ParseMode
 from aiogram.fsm.storage.memory import MemoryStorage
 from aiogram.client.default import DefaultBotProperties
@@ -55,6 +58,23 @@ from app.scheduler.runtime import create_scheduler, start_scheduler
 setup_logging()
 logger = logging.getLogger(__name__)
 
+
+def _polling_diagnostics(record: logging.LogRecord) -> dict:
+    # aiogram передаёт исключение в аргументах лога без exc_info.
+    # Не форматируем запись и не копируем произвольный текст ответа Telegram.
+    args = record.args
+    error = args[1] if isinstance(args, tuple) and len(args) == 2 else None
+    known = (TelegramServerError, TelegramNetworkError, TelegramConflictError,
+             TelegramUnauthorizedError, TelegramRetryAfter)
+    kind = type(error).__name__ if type(error) in known else "Unknown"
+    reason = " · Bad Gateway" if isinstance(error, TelegramServerError) and error.message == "Bad Gateway" else ""
+    return {
+        "message": f"Telegram getUpdates · {kind}{reason}",
+        "tags": {"telegram.method": "GetUpdates", "telegram.error": kind},
+        "fingerprint": ["telegram-polling", kind],
+    }
+
+
 def sanitize_event(event, hint):
     """Keep stack locations only. Exception strings and logs may contain chat data."""
     clean = {key: event[key] for key in ("event_id", "timestamp", "level", "environment",
@@ -80,7 +100,10 @@ def sanitize_event(event, hint):
             clean["extra"] = {"retry_after_seconds": int(error.retry_after)}
     else:
         record = hint.get("log_record")
-        if isinstance(record, logging.LogRecord) and record.name.startswith("app."):
+        if (isinstance(record, logging.LogRecord) and record.name == "aiogram.dispatcher"
+                and record.msg == "Failed to fetch updates - %s: %s"):
+            clean.update(_polling_diagnostics(record))
+        elif isinstance(record, logging.LogRecord) and record.name.startswith("app."):
             source = f"{record.name}.{record.funcName}:{record.lineno}"
             clean["message"] = f"Ошибка в {source}"
             clean["fingerprint"] = ["bot-log", source]
@@ -93,7 +116,7 @@ if cfg.SENTRY_DSN:
     sentry_sdk.init(
         dsn=cfg.SENTRY_DSN,
         traces_sample_rate=0,
-        environment="production",
+        environment=cfg.SENTRY_ENVIRONMENT,
         send_default_pii=False,
         include_local_variables=False,
         max_breadcrumbs=0,

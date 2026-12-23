@@ -6,7 +6,11 @@ from uuid import uuid4
 import asyncpg
 import pytest_asyncio
 
+from app.config import settings
 from app.db import database
+
+# При сборе тестов импортируется main. Не отправляем тестовые ошибки в проект из .env.
+settings.SENTRY_DSN = ""
 
 
 @asynccontextmanager
