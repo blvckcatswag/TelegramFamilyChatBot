@@ -10,7 +10,7 @@ from app.services.games.blackjack.engine import BlackjackGame, Result, _score
 def test_natural(dealer, expected):
     game = BlackjackGame(100, ["A♣", "Q♥"], dealer)
     assert game.natural() is expected
-    assert game.payout(expected) == (0 if expected is Result.PUSH else 100)
+    assert game.payout(expected) == (0 if expected is Result.PUSH else 150)
 
 
 @pytest.mark.parametrize("action, deck, expected, delta", [
@@ -95,10 +95,10 @@ def test_blackjack_double_flag():
     assert game.doubled is True
 
 
-def test_blackjack_deck_52_cards():
-    """Колода содержит 52 карты."""
+def test_blackjack_six_decks():
+    """Шесть колод."""
     game = BlackjackGame(100)
-    assert len(game._deck) == 52
+    assert len(game._deck) == 312
     assert len(set(game._deck)) == 52
 
 

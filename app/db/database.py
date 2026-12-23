@@ -243,7 +243,24 @@ async def init_db(url: str | None = None) -> None:
     else:
         await _init_sqlite(_db)
 
+    # У старых профилей нет истории выдачи стартовых кредитов, считаем старт обычным.
+    if _db.is_postgres:
+        await _db.execute(
+            "ALTER TABLE BlackjackProfile ADD COLUMN IF NOT EXISTS received_start BOOLEAN NOT NULL DEFAULT TRUE"
+        )
+    elif not await _db.fetchval(
+        "SELECT 1 FROM pragma_table_info('BlackjackProfile') WHERE name='received_start'"
+    ):
+        await _db.execute("ALTER TABLE BlackjackProfile ADD COLUMN received_start BOOLEAN NOT NULL DEFAULT TRUE")
+
     await _db.execute_script("""
+    CREATE TABLE IF NOT EXISTS BlackjackTable (
+        chat_id BIGINT PRIMARY KEY, state TEXT NOT NULL, deadline BIGINT NOT NULL, dirty INTEGER NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS BlackjackSolo (
+        chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, stake INTEGER NOT NULL,
+        PRIMARY KEY(chat_id,user_id)
+    );
     CREATE TABLE IF NOT EXISTS ElectricityFamily (
         singleton INTEGER PRIMARY KEY CHECK (singleton=1), chat_id BIGINT NOT NULL CHECK (chat_id<0)
     );
@@ -316,24 +333,20 @@ async def _run_migrations(db: Database):
     except Exception:
         pass
 
-    # BlackjackProfile table (added in v2)
-    try:
-        await db.execute_script("""
-            CREATE TABLE IF NOT EXISTS BlackjackProfile (
-                chat_id BIGINT NOT NULL,
-                user_id BIGINT NOT NULL,
-                balance INTEGER NOT NULL DEFAULT 5000,
-                total_games INTEGER NOT NULL DEFAULT 0,
-                wins INTEGER NOT NULL DEFAULT 0,
-                losses INTEGER NOT NULL DEFAULT 0,
-                draws INTEGER NOT NULL DEFAULT 0,
-                max_balance INTEGER NOT NULL DEFAULT 5000,
-                last_weekly TEXT,
-                UNIQUE(chat_id, user_id)
-            );
+    # Таблица уже создана в _init_postgres. Меняем обе колонки за один проход.
+    if await db.fetchval("""
+        SELECT EXISTS (
+            SELECT 1 FROM pg_attribute
+            WHERE attrelid = 'blackjackprofile'::regclass
+              AND attname IN ('balance', 'max_balance')
+              AND atttypid = 'integer'::regtype
+        )
+    """):
+        await db.execute("""
+            ALTER TABLE BlackjackProfile
+                ALTER COLUMN balance TYPE BIGINT,
+                ALTER COLUMN max_balance TYPE BIGINT
         """)
-    except Exception:
-        pass
 
 
 async def _init_postgres(db: Database):
@@ -562,13 +575,14 @@ async def _init_postgres(db: Database):
     CREATE TABLE IF NOT EXISTS BlackjackProfile (
         chat_id BIGINT NOT NULL,
         user_id BIGINT NOT NULL,
-        balance INTEGER NOT NULL DEFAULT 5000,
+        balance BIGINT NOT NULL DEFAULT 5000,
         total_games INTEGER NOT NULL DEFAULT 0,
         wins INTEGER NOT NULL DEFAULT 0,
         losses INTEGER NOT NULL DEFAULT 0,
         draws INTEGER NOT NULL DEFAULT 0,
-        max_balance INTEGER NOT NULL DEFAULT 5000,
+        max_balance BIGINT NOT NULL DEFAULT 5000,
         last_weekly TEXT,
+        received_start BOOLEAN NOT NULL DEFAULT TRUE,
         UNIQUE(chat_id, user_id)
     );
 
@@ -821,6 +835,7 @@ async def _init_sqlite(db: Database):
         draws INTEGER NOT NULL DEFAULT 0,
         max_balance INTEGER NOT NULL DEFAULT 5000,
         last_weekly TEXT,
+        received_start BOOLEAN NOT NULL DEFAULT TRUE,
         UNIQUE(chat_id, user_id)
     );
 

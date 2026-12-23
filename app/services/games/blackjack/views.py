@@ -19,7 +19,26 @@ def _win_rate(profile: BlackjackProfile) -> str:
     return f"W:{wins} / L:{losses} ({pct}%)"
 
 
-def _stake_kb(profile: BlackjackProfile) -> InlineKeyboardMarkup:
+def render_offer(token: str, seconds: int):
+    minutes, seconds = divmod(seconds, 60)
+    text = (f"🃏 У тебя уже идёт игра. До автоотмены {minutes} мин {seconds:02} сек.\n"
+            "При отмене ставка вернётся на баланс. Можно также отправить /cancel.")
+    return text, InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="Продолжить игру", callback_data=f"bj:resume:{token}")],
+        [InlineKeyboardButton(text="Отменить игру", callback_data=f"bj:cancel:{token}")],
+    ])
+
+
+def cancellation_text(amount: int) -> str:
+    return "Игра отменена." + (f" Возвращено {amount}💰." if amount else "")
+
+
+def render_menu(profile: BlackjackProfile, menu_id: str):
+    text = f"🃏 Блэкджек\n\n💰 Баланс: {profile['balance']}💰\n\nВыбери ставку:"
+    return text, _stake_kb(profile, menu_id)
+
+
+def _stake_kb(profile: BlackjackProfile, menu_id: str) -> InlineKeyboardMarkup:
     balance = profile["balance"]
     buttons = []
     row = []
@@ -31,7 +50,27 @@ def _stake_kb(profile: BlackjackProfile) -> InlineKeyboardMarkup:
             row = []
     if row:
         buttons.append(row)
+    buttons.extend([
+        [InlineKeyboardButton(text="Своя ставка", callback_data=f"bj:custom:{menu_id}"),
+         InlineKeyboardButton(text="Общий стол", callback_data="bj:table")],
+        [InlineKeyboardButton(text="Правила", callback_data="bj:rules"),
+         InlineKeyboardButton(text="Статистика", callback_data="bj:stats")],
+    ])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
+
+
+def title(wins):
+    return next(name for n, name in [(100, "Легенда"), (50, "Виртуоз"), (10, "Картёжник"),
+                                     (1, "Счастливчик"), (0, "Новичок")] if wins >= n)
+
+
+def achievements(profile):
+    badges = [(profile["total_games"] >= 100, "Первые сто · 100 партий"),
+              (profile["draws"] >= 10, "Миротворец · 10 ничьих"),
+              (profile["max_balance"] >= 10000, "На коне · рекорд 10 000")]
+    return f"Достижения {sum(ok for ok, _ in badges)}/3\n" + "\n".join(
+        ("✅ " if ok else "🔒 ") + name for ok, name in badges
+    )
 
 
 def _action_kb(can_double: bool = False) -> InlineKeyboardMarkup:
