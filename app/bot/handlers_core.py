@@ -7,6 +7,8 @@ from aiogram.fsm.state import default_state
 from aiogram.types import Message, CallbackQuery
 
 from app.services.access import AccessPolicy
+from app.services.games.blackjack.service import BlackjackService, InvalidMove
+from app.services.games.blackjack.views import cancellation_text
 from app.db.repositories import blackjack as blackjack_repo
 from app.db.repositories import cactus as cactus_repo
 from app.db.repositories import cat as cat_repo
@@ -23,7 +25,7 @@ from app.bot.keyboards.inline import (
     stats_menu_kb, settings_kb, back_to_menu_kb,
 )
 
-from app.utils.helpers import accessible_message, mention_user, progress_bar, safe_edit_text, safe_edit_reply_markup
+from app.utils.helpers import accessible_message, progress_bar, safe_edit_text, safe_edit_reply_markup
 from app.bot.keyboards.reply import answer_menu, kb_start
 from app.texts.core import BUTTON_UNAVAILABLE, WELCOME_TEXT, CANCEL_OK, CANCEL_NOTHING
 
@@ -87,7 +89,15 @@ async def cmd_cancel(message: Message, state: FSMContext):
 
 
 @router.message(Command("cancel"), StateFilter(default_state))
-async def cmd_cancel_idle(message: Message):
+async def cmd_cancel_idle(message: Message, blackjack: BlackjackService | None = None):
+    if blackjack and message.from_user and not message.sender_chat:
+        key = message.chat.id, message.from_user.id
+        if key in blackjack.sessions:
+            try:
+                amount = await blackjack.cancel(key)
+            except InvalidMove as error:
+                return await message.answer(str(error))
+            return await message.answer(cancellation_text(amount))
     await answer_menu(message, CANCEL_NOTHING, reply_markup=kb_start(), parse_mode="HTML")
 
 

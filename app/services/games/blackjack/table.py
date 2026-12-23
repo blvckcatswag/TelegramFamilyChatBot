@@ -1,0 +1,136 @@
+"""Правила общего стола. Все изменения применяются к копии из транзакции."""
+from dataclasses import dataclass, field
+
+from .engine import BlackjackGame, _score, new_deck, valid_stake
+from .service import InvalidMove
+
+
+@dataclass
+class Seat:
+    uid: int
+    name: str
+    stake: int
+    hands: list[list[str]] = field(default_factory=list)
+    done: bool = False
+    doubled: bool = False
+    delta: int = 0
+    outcome: str = ""
+
+
+@dataclass
+class Table:
+    mid: int
+    host: int
+    deadline: int
+    version: int = 0
+    phase: str = "lobby"
+    players: list[Seat] = field(default_factory=list)
+    deck: list[str] = field(default_factory=list)
+    dealer: list[str] = field(default_factory=list)
+    totals: dict[str, int] = field(default_factory=dict)
+    rounds: int = 0
+    names: dict[str, str] = field(default_factory=dict)
+    wins: dict[str, int] = field(default_factory=dict)
+    fresh_lobby: bool = False
+
+    @property
+    def display_window(self) -> int:
+        if self.phase == "play":
+            return 30
+        if self.phase == "result" or self.fresh_lobby:
+            return 60
+        return 0
+
+    @property
+    def turn(self):
+        return next((p for p in self.players if not p.done), None)
+
+    def move(self, action: str, uid: int, name: str, now: int, stake: int = 0, *, games_enabled: bool = True):
+        player = next((p for p in self.players if p.uid == uid), None)
+        if action == "timeout" and now < self.deadline:
+            raise InvalidMove("Время ещё не вышло.")
+        if self.phase == "lobby":
+            if action == "timeout" and not games_enabled:
+                self.phase = "closed"
+            elif action == "start" and not games_enabled:
+                raise InvalidMove("Игры отключены.")
+            else:
+                self.lobby(action, uid, name, player, stake)
+        elif self.phase == "play":
+            current = self.turn
+            if action != "timeout" and current is not player:
+                raise InvalidMove("Сейчас ход другого игрока.")
+            if action not in ("timeout", "hit", "stand", "double"):
+                raise InvalidMove("Дождись завершения раздачи.")
+            if action == "double":
+                if len(current.hands[0]) != 2:
+                    raise InvalidMove("Удвоить можно только на первых двух картах.")
+                current.doubled = True
+                current.stake *= 2
+            if action in ("hit", "double"):
+                current.hands[0].append(self.deck.pop())
+            current.done = action != "hit" or _score(current.hands[0]) >= 21
+        elif self.phase == "result" and action == "again" and player:
+            self.players = []
+            self.dealer = []
+            self.host = uid
+            self.phase = "lobby"
+        elif self.phase == "result" and action == "timeout":
+            self.phase = "closed"
+        else:
+            raise InvalidMove("Действие недоступно.")
+
+        if self.phase == "play" and not self.turn:
+            self.finish()
+        self.fresh_lobby = action == "again"
+        if self.display_window:
+            self.deadline = now + self.display_window
+        if self.phase == "closed":
+            self.deadline = 0
+        self.version += 1
+
+    def lobby(self, action, uid, name, player, stake):
+        if action == "bet" and valid_stake(stake):
+            if player:
+                player.stake = stake
+            elif len(self.players) < 6:
+                self.players.append(Seat(uid, name, stake))
+            else:
+                raise InvalidMove("Все шесть мест заняты.")
+        elif action == "leave" and (player or uid == self.host):
+            if player:
+                self.players.remove(player)
+            if uid == self.host:
+                if self.players:
+                    self.host = self.players[0].uid
+                else:
+                    self.phase = "closed"
+        elif action == "timeout" and len(self.players) < 2:
+            self.phase = "closed"
+        elif action == "timeout" or (action == "start" and uid == self.host):
+            if len(self.players) < 2:
+                raise InvalidMove("Нужно минимум две ставки.")
+            if len(self.deck) <= 78:
+                self.deck = new_deck()
+            self.phase = "play"
+            self.rounds += 1
+            self.dealer = [self.deck.pop(), self.deck.pop()]
+            for p in self.players:
+                p.hands = [[self.deck.pop(), self.deck.pop()]]
+                p.done = _score(p.hands[0]) == 21 or _score(self.dealer) == 21
+        else:
+            raise InvalidMove("Действие недоступно. Стартует хозяин стола.")
+
+    def finish(self):
+        dealer = BlackjackGame(0, dealer_hand=self.dealer, _deck=self.deck)
+        dealer.dealer_play()
+        for p in self.players:
+            game = BlackjackGame(p.stake, p.hands[0], self.dealer, _deck=self.deck)
+            result = game.natural() or game.play("stand", 0)
+            assert result
+            p.delta = game.payout(result)
+            p.outcome = result.outcome
+            key = str(p.uid)
+            self.names[key] = p.name
+            self.totals[key] = self.totals.get(key, 0) + p.delta
+        self.phase = "result"

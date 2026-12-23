@@ -8,6 +8,10 @@ RANKS = ["2", "3", "4", "5", "6", "7", "8", "9", "10", "J", "Q", "K", "A"]
 STAKES = [50, 100, 250, 500]
 
 
+def valid_stake(stake: int) -> bool:
+    return 2 <= stake <= 10_000_000 and stake % 2 == 0
+
+
 class Result(Enum):
     NATURAL = "win", "natural"
     PUSH = "draw", "natural"
@@ -23,7 +27,7 @@ class Result(Enum):
 
 
 def new_deck() -> list[str]:
-    deck = [f"{rank}{suit}" for suit in SUITS for rank in RANKS]
+    deck = [f"{rank}{suit}" for suit in SUITS for rank in RANKS] * 6
     random.shuffle(deck)
     return deck
 
@@ -51,9 +55,9 @@ class BlackjackGame:
             self.dealer_hand.append(self._draw())
 
     def natural(self) -> Result | None:
-        if _score(self.player_hand) == 21:
-            return Result.PUSH if _score(self.dealer_hand) == 21 else Result.NATURAL
-        return None
+        if len(self.player_hand) == 2 and _score(self.player_hand) == 21:
+            return Result.PUSH if len(self.dealer_hand) == 2 and _score(self.dealer_hand) == 21 else Result.NATURAL
+        return Result.LOSS if len(self.dealer_hand) == 2 and _score(self.dealer_hand) == 21 else None
 
     def can_double(self, balance: int) -> bool:
         return not self.doubled and len(self.player_hand) == 2 and balance >= self.stake * 2
@@ -73,6 +77,8 @@ class BlackjackGame:
             if action == "hit":
                 return None
 
+        if _score(self.player_hand) > 21:
+            return Result.BUST
         self.dealer_play()
         player, dealer = _score(self.player_hand), _score(self.dealer_hand)
         if dealer > 21:
@@ -83,6 +89,8 @@ class BlackjackGame:
 
     def payout(self, result: Result) -> int:
         amount = self.stake * (2 if self.doubled else 1)
+        if result is Result.NATURAL:
+            return amount * 3 // 2
         return {"win": amount, "loss": -amount, "draw": 0}[result.outcome]
 
 

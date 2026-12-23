@@ -4,25 +4,22 @@ from typing import Literal
 from app.db import database
 from app.db.repositories.activity import add_points
 from app.db.repositories._rows import record, records
-from app.models.games import BlackjackProfile
+from app.models.games import BlackjackProfile, InsufficientFunds, MissingSoloReservation
 from app.models.rankings import BlackjackRank, Lender
 from app.utils.helpers import KYIV_TZ, now_kyiv
 
 
 async def get_blackjack_profile(chat_id: int, user_id: int) -> BlackjackProfile:
     db = await database.get_db()
-    row = await db.fetchrow(
-        "SELECT * FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2",
-        chat_id, user_id,
-    )
+    query = """SELECT chat_id,user_id,balance,total_games,wins,losses,draws,max_balance,last_weekly
+               FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"""
+    row = await db.fetchrow(query, chat_id, user_id)
     if not row:
         await db.execute(
             "INSERT INTO BlackjackProfile(chat_id, user_id) VALUES($1, $2) ON CONFLICT DO NOTHING",
             chat_id, user_id,
         )
-        row = await db.fetchrow(
-            "SELECT * FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2", chat_id, user_id
-        )
+        row = await db.fetchrow(query, chat_id, user_id)
     return record(BlackjackProfile, row)
 
 
@@ -31,28 +28,102 @@ async def update_blackjack_balance(chat_id: int, user_id: int, delta: int, outco
     db = await database.get_db()
     await get_blackjack_profile(chat_id, user_id)  # ensure row exists
     async with db.transaction() as conn:
-        query = "SELECT balance FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"
-        before = await conn.fetchval(query + (" FOR UPDATE" if db.is_postgres else ""), chat_id, user_id)
-        balance = await conn.fetchval(
-            """UPDATE BlackjackProfile
-               SET balance = GREATEST(0, balance + $1),
-                   max_balance = GREATEST(max_balance, GREATEST(0, balance + $1)),
-                   total_games = total_games + 1,
-                   wins = wins + $2,
-                   losses = losses + $3,
-                   draws = draws + $4
-               WHERE chat_id = $5 AND user_id = $6 RETURNING balance""",
-            delta,
-            1 if outcome == "win" else 0,
-            1 if outcome == "loss" else 0,
-            1 if outcome == "draw" else 0,
-            chat_id, user_id,
-        )
-        day = now_kyiv().date().isoformat()
-        await add_points(conn, chat_id, user_id, day, "blackjack_profit", balance - before)
-        if outcome == "win":
-            await add_points(conn, chat_id, user_id, day, "blackjack_wins", 1)
-        return balance
+        return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcome, 0)
+
+
+async def solo_balance(chat_id: int, user_id: int, stake: int) -> int:
+    db = await database.get_db()
+    balance = await db.fetchval(
+        """SELECT p.balance + s.stake FROM BlackjackProfile p
+           JOIN BlackjackSolo s USING (chat_id,user_id)
+           WHERE p.chat_id=$1 AND p.user_id=$2 AND s.stake=$3""", chat_id, user_id, stake,
+    )
+    if balance is None:
+        raise MissingSoloReservation
+    return balance
+
+
+async def settle_solo(chat_id, user_id, stake, doubled, first_move, delta, outcome):
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        held = 0 if first_move else await release_solo(conn, chat_id, user_id)
+        if not first_move and held != stake:
+            raise MissingSoloReservation
+        if first_move or doubled:
+            if not await hold(conn, chat_id, user_id, stake):
+                raise InsufficientFunds
+            held += stake
+        return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcome, held)
+
+
+async def hold(conn, chat_id, user_id, amount):
+    balance = await conn.fetchval(
+        """UPDATE BlackjackProfile SET balance=balance-$1, max_balance=GREATEST(max_balance, balance-$1)
+           WHERE chat_id=$2 AND user_id=$3 AND balance >= $1 RETURNING balance""",
+        amount, chat_id, user_id,
+    )
+    return balance is not None
+
+
+async def reserve_solo(chat_id, user_id, stake):
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        if not await hold(conn, chat_id, user_id, stake):
+            return False
+        await conn.execute("INSERT INTO BlackjackSolo VALUES ($1,$2,$3)", chat_id, user_id, stake)
+        return True
+
+
+async def release_solo(conn, chat_id, user_id):
+    return await conn.fetchval(
+        "DELETE FROM BlackjackSolo WHERE chat_id=$1 AND user_id=$2 RETURNING stake",
+        chat_id, user_id,
+    ) or 0
+
+
+async def refund_solo(chat_id=None, user_id=None):
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        keys = [(chat_id, user_id)]
+        if chat_id is None:
+            rows = await conn.fetch("SELECT chat_id,user_id FROM BlackjackSolo ORDER BY chat_id,user_id")
+            keys = [(row["chat_id"], row["user_id"]) for row in rows]
+        total = 0
+        for chat, player in keys:
+            total += await refund_reservation(conn, chat, player)
+        return total
+
+
+async def refund_reservation(conn, chat, player):
+    amount = await release_solo(conn, chat, player)
+    if amount:
+        await hold(conn, chat, player, -amount)
+    return amount
+
+
+async def settle(conn, postgres, chat_id, user_id, delta, outcome, held):
+    query = "SELECT balance FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"
+    before = await conn.fetchval(query + (" FOR UPDATE" if postgres else ""), chat_id, user_id)
+    balance = await conn.fetchval(
+        """UPDATE BlackjackProfile
+           SET balance = GREATEST(0, balance + $1),
+               max_balance = GREATEST(max_balance, GREATEST(0, balance + $1)),
+               total_games = total_games + 1,
+               wins = wins + $2,
+               losses = losses + $3,
+               draws = draws + $4
+           WHERE chat_id = $5 AND user_id = $6 RETURNING balance""",
+        delta + held,
+        1 if outcome == "win" else 0,
+        1 if outcome == "loss" else 0,
+        1 if outcome == "draw" else 0,
+        chat_id, user_id,
+    )
+    day = now_kyiv().date().isoformat()
+    await add_points(conn, chat_id, user_id, day, "blackjack_profit", balance - before - held)
+    if outcome == "win":
+        await add_points(conn, chat_id, user_id, day, "blackjack_wins", 1)
+    return balance
 
 
 async def claim_weekly_credits(chat_id: int, user_id: int) -> Literal[True] | datetime:
@@ -131,8 +202,8 @@ async def transfer_blackjack_credits(chat_id: int, from_user_id: int, to_user_id
         if debited is None:
             return False
         await conn.execute(
-            """INSERT INTO BlackjackProfile(chat_id, user_id, balance, max_balance)
-               VALUES($1, $2, $3, GREATEST(5000, $3))
+            """INSERT INTO BlackjackProfile(chat_id, user_id, balance, max_balance, received_start)
+               VALUES($1, $2, $3, GREATEST(CAST(5000 AS BIGINT), $3), FALSE)
                ON CONFLICT(chat_id, user_id) DO UPDATE
                SET balance=BlackjackProfile.balance+$3,
                    max_balance=GREATEST(BlackjackProfile.max_balance, BlackjackProfile.balance+$3)""",

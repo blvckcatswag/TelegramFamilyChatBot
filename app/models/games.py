@@ -40,6 +40,14 @@ class DuelStats:
     wins: int
 
 
+class InsufficientFunds(Exception):
+    pass
+
+
+class MissingSoloReservation(InsufficientFunds):
+    pass
+
+
 class BlackjackProfile(TypedDict):
     chat_id: int
     user_id: int

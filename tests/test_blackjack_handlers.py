@@ -39,6 +39,7 @@ async def test_round_through_real_router(monkeypatch, entry):
         cards[:] = ["9♠", "7♣", "K♣", "2♥", "10♥"]
 
     monkeypatch.setattr("app.services.games.blackjack.engine.random.shuffle", fixed_deck)
+    monkeypatch.setattr("app.services.games.blackjack.table_store.lookup", AsyncMock(return_value=None))
     event = message(1) if entry == "message" else click("game:blackjack")
     try:
         await router.propagate_event(entry, event, blackjack=service, bot=AsyncMock())
@@ -96,3 +97,26 @@ def test_blackjack_can_double_requires_2x_stake():
     kb = _action_kb(can_double=False)
     texts = [btn.text for row in kb.inline_keyboard for btn in row]
     assert not any("Удвоить" in t for t in texts)
+
+
+@pytest.mark.asyncio
+async def test_natural_rejected_after_balance_change(monkeypatch):
+    store = AsyncMock()
+    store.get_blackjack_profile.return_value = {"balance": 100}
+    store.settle_solo.side_effect = accounts.InsufficientFunds
+    service = BlackjackService(store, AsyncMock(), escrow=store)
+    service.open((-1, 7), 42)
+    answer = AsyncMock()
+    monkeypatch.setattr(CallbackQuery, "answer", answer)
+
+    def natural(cards):
+        cards[:] = ["7♠", "K♣", "A♣", "10♥"]
+
+    monkeypatch.setattr("app.services.games.blackjack.engine.random.shuffle", natural)
+    try:
+        await router.propagate_event("callback_query", click("bj:stake:100"), blackjack=service)
+        store.settle_solo.assert_awaited_once_with(-1, 7, 100, False, True, 150, "win")
+        answer.assert_awaited_once_with("Баланс изменился, попробуй снова.", show_alert=True)
+        assert service.sessions[(-1, 7)].game is None
+    finally:
+        await service.close()

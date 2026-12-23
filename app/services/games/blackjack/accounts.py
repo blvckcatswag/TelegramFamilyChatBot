@@ -6,7 +6,7 @@ from aiogram.types import Message
 
 from app.db.repositories import blackjack as blackjack_repo
 from app.texts.blackjack import BJ_WEEKLY_CLAIMED, BJ_WEEKLY_COOLDOWN
-from .views import _win_rate
+from .views import _win_rate, title, achievements
 
 router = Router()
 
@@ -36,7 +36,7 @@ async def cmd_balance(message: Message):
         f"💰 <b>Твой баланс</b>\n\n"
         f"Кредиты: <b>{profile['balance']}💰</b>\n"
         f"Макс. баланс: {profile['max_balance']}💰\n"
-        f"Партий: {profile['total_games']} | {wr}",
+        f"Партий: {profile['total_games']} | {wr}\n{title(profile['wins'])}\n{achievements(profile)}",
         parse_mode="HTML",
     )
 
@@ -57,7 +57,7 @@ async def cmd_top_blackjack(message: Message):
         losses = row["losses"] or 0
         pct = round(wins / total * 100) if total else 0
         lines.append(
-            f"{i}. {escape(name)} — {row['balance']}💰  "
+            f"{i}. {escape(name)} · {title(wins)} — {row['balance']}💰  "
             f"W:{wins}/L:{losses} ({pct}%)"
         )
 
