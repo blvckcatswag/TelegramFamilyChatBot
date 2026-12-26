@@ -131,3 +131,27 @@ async def test_timers_due_while_paused_run_after_resume(monkeypatch):
         turn.assert_awaited_once_with(-2, "1:0:2")
     finally:
         await stop(scheduler)
+
+
+@pytest.mark.parametrize("weather", [None, TimeoutError(), "x" * 3995])
+async def test_power_summary_independent_of_weather(monkeypatch, weather):
+    from app.scheduler import broadcasts
+    from app.services import electricity
+    from app.services.weather import handler
+
+    monkeypatch.setattr(broadcasts.chats_repo, "get_all_active_chats",
+                        AsyncMock(return_value=[{"chat_id": -1}, {"chat_id": -2}]))
+    monkeypatch.setattr(broadcasts.settings_repo, "get_settings",
+                        AsyncMock(side_effect=[{"weather_enabled": True}, {"weather_enabled": False}]))
+    monkeypatch.setattr(broadcasts.weather_repo, "get_weather_cities",
+                        AsyncMock(return_value=["Киев"] if weather else []))
+    forecast = AsyncMock(side_effect=weather) if isinstance(weather, Exception) else AsyncMock(return_value=weather)
+    monkeypatch.setattr(handler, "get_weather_for_chat", forecast)
+    monkeypatch.setattr(electricity, "morning_summary", AsyncMock(return_value="⚡ график"))
+    bot = AsyncMock()
+    await broadcasts.broadcast_weather(bot)
+    calls = bot.send_message.await_args_list
+    assert sum("⚡ график" in call.args[1] for call in calls) == 1
+    assert all(call.args[0] == -1 and len(call.args[1]) <= 4096 for call in calls)
+    if isinstance(weather, str):
+        assert len(calls) == 2

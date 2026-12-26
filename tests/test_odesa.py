@@ -1,4 +1,5 @@
 from datetime import datetime, timedelta
+from types import SimpleNamespace
 from unittest.mock import AsyncMock
 
 import pytest
@@ -97,10 +98,18 @@ async def test_render_caches_backup_and_reports_source(monkeypatch, integration_
     cache = {}
     db = await power.get_db()
     await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
+    await db.execute("DELETE FROM ElectricityMigration")
+    await power.store.migrate_legacy(db)
     await power.save(-2, 5, "od", "3.1")
     for chat in (-1, -2):
-        text, _ = await power.render(chat, 5, cache)
-        assert "Одесса · 3.1" in text and "13:00–17:00" in text
+        text, markup = await power.render(chat, 5, cache)
+        assert "Одесса · 3.1" in text and "Отключение в 13:00" in text
+        await db.execute("INSERT INTO ElectricityCard VALUES ($1,5,42)", chat)
+        msg = SimpleNamespace(chat=SimpleNamespace(id=chat), message_id=42, answer=AsyncMock())
+        cb = SimpleNamespace(message=msg, from_user=SimpleNamespace(id=5), answer=AsyncMock(),
+                             data=markup.inline_keyboard[0][0].callback_data)
+        await power.choose(cb)
+        assert "13:00–17:00" in msg.answer.await_args.args[0]
     assert backup.await_count == 2  # Одесса и Ахтырка по одному разу на весь опрос
     report = summarize(cache, power.CITIES, 0, NOW)
     assert "Одесса · актуально · резерв Коли буде" in report.cities[0]

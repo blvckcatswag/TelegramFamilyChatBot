@@ -103,6 +103,9 @@ async def cmd_cancel_idle(message: Message, blackjack: BlackjackService | None =
 
 @router.message(Command("start"))
 async def cmd_start(message: Message):
+    if message.chat.type == "private" and message.from_user:
+        from app.db.repositories.electricity import started
+        await started(message.from_user.id)
     await answer_menu(message, WELCOME_TEXT, reply_markup=kb_start(), parse_mode="HTML")
 
 

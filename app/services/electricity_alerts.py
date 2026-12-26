@@ -2,6 +2,7 @@
 import logging
 import math
 from datetime import datetime, timedelta
+from time import time_ns
 from uuid import uuid4
 
 from app.db.database import get_db
@@ -101,8 +102,8 @@ async def changes(chat, key, line, data, now, *, seed=False):
             value = ",".join(current)
             args = (chat, key, line, day.isoformat())
             await db.execute(
-                """INSERT INTO ElectricityPlan(chat_id,city,line,day,periods)
-                   VALUES ($1,$2,$3,$4,$5) ON CONFLICT DO NOTHING""", *args, value)
+                """INSERT INTO ElectricityPlan(chat_id,city,line,day,periods,revision_ns)
+                   VALUES ($1,$2,$3,$4,$5,$6) ON CONFLICT DO NOTHING""", *args, value, time_ns())
             if seed:
                 continue
             old = await db.fetchval(
@@ -112,9 +113,9 @@ async def changes(chat, key, line, data, now, *, seed=False):
                 continue
             token = uuid4().hex
             await db.execute(
-                """UPDATE ElectricityPlan SET periods=$5, token=$6
+                """UPDATE ElectricityPlan SET periods=$5, token=$6, revision_ns=$8
                    WHERE chat_id=$1 AND city=$2 AND line=$3 AND day=$4 AND periods=$7""",
-                *args, value, token, old)
+                *args, value, token, old, time_ns())
             if token != await db.fetchval(
                     """SELECT token FROM ElectricityPlan
                        WHERE chat_id=$1 AND city=$2 AND line=$3 AND day=$4""", *args):
@@ -127,21 +128,61 @@ async def changes(chat, key, line, data, now, *, seed=False):
     return updates
 
 
+async def recipients(chat):
+    db = await get_db()
+    rows = await db.fetch(
+        """SELECT q.city,q.line,q.changes,q.warning,w.user_id,
+                  w.changes AS personal_changes,w.warning AS personal_warning,
+                  (c.chat_id IS NULL OR (c.is_active AND NOT c.is_banned)) AS allowed
+           FROM ElectricityQueue q LEFT JOIN ElectricityWatch w USING(chat_id,city,line)
+           LEFT JOIN Chat c ON c.chat_id=w.user_id
+           WHERE q.chat_id=$1""", chat)
+    targets: dict[int, dict] = {chat: {}}
+    for row in rows:
+        pair = row["city"], row["line"]
+        group = row["changes"], row["warning"]
+        targets[chat][pair] = group
+        if row["user_id"] and row["allowed"]:
+            modes = row["personal_changes"], row["personal_warning"]
+            flags = tuple(mode == 1 or (mode == 2 and not enabled)
+                          for mode, enabled in zip(modes, group))
+            if any(flags):
+                targets.setdefault(row["user_id"], {})[pair] = flags
+    return targets
+
+
 async def notify(bot, chat, candidates, now):
+    if chat > 0:
+        muted = await muted_cities(chat)
+        flags = {(key, line): (key not in muted, key not in muted)
+                 for key, _, line, _ in candidates}
+        await _deliver(bot, chat, candidates, now, flags)
+        return
+    targets = await recipients(chat)
+    group_flags = targets.pop(chat)
+    for target, flags in targets.items():
+        try:
+            await _deliver(bot, target, candidates, now, flags)
+        except Exception:
+            logger.exception("Не удалось отправить личное оповещение о свете")
+    await _deliver(bot, chat, candidates, now, group_flags)
+
+
+async def _deliver(bot, chat, candidates, now, flags):
     messages = []
     updates = []
-    muted = await muted_cities(chat)
     for key, city, line, data in candidates:
+        if (key, line) not in flags:
+            continue
+        changed, warning = flags[key, line]
         try:
-            delta = await changes(chat, key, line, data, now)
-            event = upcoming(data, now)
+            delta = await changes(chat, key, line, data, now, seed=chat > 0 and not changed)
+            event = upcoming(data, now) if warning else None
         except (ValueError, TypeError, KeyError, AttributeError):
             logger.warning("Invalid outage schedule for %s", key)
             continue
-        if key in muted:
-            continue
         label = f"{city} · {line}"
-        update = "\n".join(delta)
+        update = "\n".join(delta) if changed else ""
         if event:
             start, end, minutes = event
             if await claim(chat, key, line, start):
@@ -158,4 +199,11 @@ async def notify(bot, chat, candidates, now):
     if messages:
         blocks.append("⚠️ Плановое отключение света\n" + "\n".join(messages))
     if blocks:
-        await bot.send_message(chat, "\n\n".join(blocks))
+        text = "\n\n".join(blocks)
+        while len(text) > 4000:
+            end = text.rfind("\n", 1, 4000)
+            if end == -1:
+                end = 4000
+            await bot.send_message(chat, text[:end])
+            text = text[end:].lstrip("\n")
+        await bot.send_message(chat, text)
