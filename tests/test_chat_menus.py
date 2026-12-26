@@ -8,7 +8,6 @@ from app.bot.handlers import reply_keyboards
 from app.bot.handlers_core import cmd_start
 from app.bot.keyboards.reply import answer_menu, kb_games
 from app.services import electricity as power
-from app.services.access import AccessPolicy
 
 pytestmark = pytest.mark.asyncio
 
@@ -33,7 +32,7 @@ async def test_menu_targets_the_trigger_message(monkeypatch, kind):
     assert answer.await_args_list[0].kwargs["reply_markup"] != answer.await_args_list[1].kwargs["reply_markup"]
 
 
-async def test_private_start_is_unchanged_and_mentions_do_not_target_bystanders(monkeypatch):
+async def test_private_start_is_unchanged_and_mentions_do_not_target_bystanders(monkeypatch, integration_db):
     answer = AsyncMock()
     monkeypatch.setattr(Message, "answer", answer)
     await cmd_start(message(10))
@@ -48,10 +47,18 @@ async def test_new_chat_has_only_picker_and_no_alerts(integration_db, monkeypatc
     fetch = AsyncMock()
     monkeypatch.setattr(power, "fetch", fetch)
     db = await power.get_db()
-    await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
-    await power.save(-1, 10, "pl", "4.2")
+
     msg = SimpleNamespace(chat=SimpleNamespace(id=chat), answer=AsyncMock(), bot=AsyncMock())
+    msg.answer.return_value.message_id = 42
     await power.show(msg, 10)
+    if chat < 0:
+        assert "Линий пока нет" in msg.answer.await_args.args[0]
+        assert "sg:add" in str(msg.answer.await_args.kwargs["reply_markup"])
+        assert not await power.morning_summary(chat, {})
+        await power.refresh_cards(msg.bot)
+        msg.bot.edit_message_text.assert_not_awaited()
+        fetch.assert_not_awaited()
+        return
     text = msg.answer.await_args.args[0]
     assert "Выберите город" in text and "3.1" not in text and "5.1" not in text
     assert "sv:ky" in str(msg.answer.await_args.kwargs["reply_markup"])
@@ -62,23 +69,6 @@ async def test_new_chat_has_only_picker_and_no_alerts(integration_db, monkeypatc
     assert "Выберите город" in msg.bot.edit_message_text.await_args.kwargs["text"]
     msg.bot.send_message.assert_not_awaited()
     fetch.assert_not_awaited()
-
-
-async def test_only_superadmin_can_bind_one_group(integration_db, monkeypatch):
-    show = AsyncMock()
-    monkeypatch.setattr(power, "show", show)
-    monkeypatch.setattr(Message, "answer", AsyncMock())
-    access = AccessPolicy(10, AsyncMock())
-    await power.family_mode(message(-1, 99), access)
-    await power.family_mode(message(10), access)
-    assert not await power.is_family(-1)
-    show.assert_not_awaited()
-    await power.family_mode(message(-1), access)
-    assert await power.is_family(-1)
-    await power.family_mode(message(-2), access)
-    assert await power.is_family(-2)
-    assert not await power.is_family(-1)
-    assert not await power.is_family(10)
 
 
 async def test_region_picker_and_line_validation(integration_db, monkeypatch):
@@ -111,8 +101,12 @@ async def test_opening_picker_does_not_replace_another_members_schedule(integrat
     await db.execute("INSERT INTO ElectricityCard VALUES (-2,10,42)")
     monkeypatch.setattr(power, "fetch", AsyncMock(return_value={"demo": True}))
     msg = SimpleNamespace(chat=SimpleNamespace(id=-2), answer=AsyncMock(), bot=AsyncMock())
-    await power.show(msg, 11)
+    cb = SimpleNamespace(data="sg:add", message=msg, from_user=SimpleNamespace(id=11),
+                         bot=msg.bot, answer=AsyncMock())
+    msg.message_id = 42
+    await power.choose(cb)
     assert "Выберите город" in msg.answer.await_args.args[0]
+    monkeypatch.setattr(power, "queue_schedule", AsyncMock(return_value=None))
     assert "Полтава 4.2" in await power.morning_summary(-2, {})
     assert await db.fetchval("SELECT user_id FROM ElectricityCard WHERE chat_id=-2") == 10
     msg.bot.edit_message_reply_markup.assert_not_awaited()
@@ -123,9 +117,69 @@ async def test_family_group_migration_preserves_lines(integration_db):
 
     db = await power.get_db()
     await chats.get_or_create_chat(-10, "Family", 10)
+    await db.execute("DELETE FROM ElectricityMigration")
     await db.execute("INSERT INTO ElectricityFamily VALUES (1,-10)")
+    await db.execute("INSERT INTO ElectricityLine VALUES (-10,0,'pl','2.2')")
+    await power.store.migrate_legacy(db)
     await power.save(-10, 10, "pl", "2.2")
     await chats.migrate_chat(-10, -20)
-    assert not await power.is_family(-10)
-    family, lines = await power.selected_lines(-20, 11)
-    assert family and lines == {"od": "3.1", "ok": "5.1", "pl": "2.2"}
+    assert not await power.selected_lines(-10, 10)
+    lines = await power.selected_lines(-20, 10)
+    assert {row["city"]: row["line"] for row in lines} == {"od": "3.1", "ok": "5.1", "pl": "2.2"}
+    await power.store.leave(-20, 10)
+    rows = await power.selected_lines(-20, 10)
+    assert len(rows) == 3
+    await power.save(-20, 10, "pl", "2.2")
+    version = next(q["version"] for q in await power.store.queues(-20) if q["city"] == "pl")
+    await power.store.modify(-20, 10, version, "unpin")
+    version = next(q["version"] for q in await power.store.queues(-20) if q["city"] == "pl")
+    assert await power.store.modify(-20, 10, version, "delete") != power.store.DELETED
+    await db.execute("""INSERT INTO "User"(chat_id,user_id,role) VALUES(-20,10,'owner')""")
+    assert await power.store.modify(-20, 10, version, "delete") == power.store.DELETED
+    await power.store.migrate_legacy(db)
+    assert {row["city"] for row in await power.selected_lines(-20, 10)} == {"od", "ok"}
+
+
+async def test_legacy_visibility_and_hidden_lines(integration_db):
+    from app.db.database import close_db, init_db
+
+    db = await power.get_db()
+    await db.execute("DELETE FROM ElectricityMigration")
+    await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
+    await db.execute("INSERT INTO ElectricityCard VALUES (-1,10,42),(-2,20,43)")
+    await db.execute("INSERT INTO ElectricityMute VALUES (-1,'od')")
+    await db.execute("""INSERT INTO ElectricityLine VALUES
+        (-1,0,'pl','2.1'),(-1,10,'pl','3.1'),(-1,10,'od','4.1'),(-1,11,'pl','5.1'),
+        (-2,20,'ky','1.1'),(-2,21,'ky','2.1')""")
+    await close_db()
+    await init_db(integration_db)
+    rows = await power.store.queues(-1, 10)
+    assert {(q["city"], q["line"], q["user_id"]) for q in rows} == {
+        ("od", "4.1", 10), ("pl", "3.1", 10), ("ok", "5.1", None)}
+    muted = next(q for q in rows if q["city"] == "od")
+    assert not muted["warning"] and not muted["changes"]
+    assert [q["line"] for q in await power.store.queues(-2)] == ["1.1"]
+    db = await power.get_db()
+    assert await db.fetchval("SELECT line FROM ElectricityLine WHERE user_id=21") == "2.1"
+
+
+async def test_merge_groups_with_overlapping_queues(integration_db):
+    from app.db.repositories import chats
+
+    db = await power.get_db()
+    for chat in (-10, -20):
+        await chats.get_or_create_chat(chat)
+    await power.save(-10, 1, "pl", "1.1")
+    await power.store.leave(-20, 7)
+    await power.save(-20, 2, "pl", "1.1")
+    await power.save(-10, 1, "pl", "2.1")
+    await db.execute("UPDATE ElectricityWatch SET changes=2 WHERE user_id=1")
+    await db.execute("UPDATE ElectricityQueue SET warning=0 WHERE chat_id=-10")
+    await db.execute("INSERT INTO ElectricityCard VALUES (-10,1,42),(-20,2,43)")
+    await chats.migrate_chat(-10, -20)
+    assert not await power.store.queues(-10)
+    rows = await power.store.queues(-20, 1)
+    assert len(rows) == 2
+    assert all(q["personal_changes"] == 2 and q["warning"] == 0 for q in rows)
+    assert (await power.store.queues(-20, 2))[0]["user_id"] == 2
+    assert await db.fetchval("SELECT message_id FROM ElectricityCard WHERE chat_id=-20") == 43

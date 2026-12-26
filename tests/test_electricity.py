@@ -48,7 +48,7 @@ async def test_selection(monkeypatch):
         summary = await power.morning_summary(1, {})
         assert len(summary.splitlines()) == 2
         assert "Полтава 4.2 · ⚪ нет данных" in summary
-        assert power.brief_status("🟢 Свет есть\n15:00 · 🔴 Света нет (через 2 ч)") == "🟢 → 🔴 в 15:00"
+        assert power.brief_status("🟢 Свет есть\n15:00 · 🔴 Света нет (через 2 ч)") == "🟢 Отключение в 15:00"
         bot = AsyncMock()
         message.bot = bot
         message.answer.return_value.message_id = 456
@@ -107,6 +107,8 @@ async def test_outage_alerts(monkeypatch):
         await db.execute("INSERT INTO ElectricityFamily VALUES (1,-1)")
         await db.execute("INSERT INTO ElectricityCard VALUES (-1,2,3)")
         await set_muted(-1, "ok", True)
+        await db.execute("DELETE FROM ElectricityMigration")
+        await power.store.migrate_legacy(db)
         await power.refresh_cards(bot)
         text = bot.send_message.await_args.args[1]
         assert "Одесса · 3.1" in text and "30 мин" in text
@@ -115,7 +117,7 @@ async def test_outage_alerts(monkeypatch):
         await power.refresh_cards(bot)
         assert bot.send_message.await_count == 2
         assert "ОБНОВЛЕНИЕ ГРАФИКА" in bot.send_message.await_args.args[1]
-        await set_muted(-1, "ok", False)
+        await db.execute("UPDATE ElectricityQueue SET warning=1 WHERE city='ok'")
         await power.refresh_cards(bot)
         assert bot.send_message.await_count == 3
         assert "Ахтырка" in bot.send_message.await_args.args[1]

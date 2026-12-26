@@ -31,18 +31,23 @@ async def broadcast_weather(bot: Bot):
             if not settings.get("weather_enabled"):
                 continue
 
-            cities = await weather_repo.get_weather_cities(chat_id)
-            if not cities:
-                continue
-
-            # Timeout per chat: 30 sec max (even with 5 cities × 10 sec each)
-            text = await asyncio.wait_for(get_weather_for_chat(chat_id), timeout=30)
+            text = ""
             try:
-                summary = await asyncio.wait_for(morning_summary(chat_id, power_cache), timeout=10)
-                if summary and len(text) + len(summary) < 4000:
-                    text += "\n\n" + summary
+                if await weather_repo.get_weather_cities(chat_id):
+                    text = await asyncio.wait_for(get_weather_for_chat(chat_id), timeout=30)
+            except Exception:
+                logger.exception("Weather unavailable for %s", chat_id)
+            summary = ""
+            try:
+                summary = await asyncio.wait_for(morning_summary(chat_id, power_cache), timeout=20)
             except Exception:
                 logger.exception("Morning electricity summary unavailable for %s", chat_id)
+            if not text and not summary:
+                continue
+            if summary and len(text) + len(summary) >= 4000:
+                await bot.send_message(chat_id, summary, parse_mode="HTML")
+            elif summary:
+                text = "\n\n".join(filter(None, (text, summary)))
             await bot.send_message(chat_id, f"🌅 <b>Доброе утро!</b>\n\n{text}", parse_mode="HTML")
         except TelegramForbiddenError:
             await chats_repo.set_chat_active(chat_id, False)

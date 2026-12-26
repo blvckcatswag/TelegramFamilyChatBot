@@ -3,6 +3,7 @@ Unified database layer: PostgreSQL (asyncpg) for production, SQLite (aiosqlite) 
 
 All queries use $1, $2 style placeholders. For SQLite they are auto-converted to ?.
 """
+import asyncio
 import logging
 import re
 from contextlib import asynccontextmanager
@@ -32,6 +33,7 @@ class Database:
         self._pg_pool: asyncpg.Pool | None = None
         self._sqlite: aiosqlite.Connection | None = None
         self._is_postgres = False
+        self.electricity_lock = asyncio.Lock()
         self._in_transaction = False
 
     @property
@@ -253,6 +255,15 @@ async def init_db(url: str | None = None) -> None:
     ):
         await _db.execute("ALTER TABLE BlackjackProfile ADD COLUMN received_start BOOLEAN NOT NULL DEFAULT TRUE")
 
+    if _db.is_postgres:
+        await _db.execute(
+            "ALTER TABLE ElectricityPlan ADD COLUMN IF NOT EXISTS revision_ns BIGINT NOT NULL DEFAULT 0"
+        )
+    elif not await _db.fetchval(
+        "SELECT 1 FROM pragma_table_info('ElectricityPlan') WHERE name='revision_ns'"
+    ):
+        await _db.execute("ALTER TABLE ElectricityPlan ADD COLUMN revision_ns BIGINT NOT NULL DEFAULT 0")
+
     await _db.execute_script("""
     CREATE TABLE IF NOT EXISTS BlackjackTable (
         chat_id BIGINT PRIMARY KEY, state TEXT NOT NULL, deadline BIGINT NOT NULL, dirty INTEGER NOT NULL
@@ -263,6 +274,26 @@ async def init_db(url: str | None = None) -> None:
     );
     CREATE TABLE IF NOT EXISTS ElectricityFamily (
         singleton INTEGER PRIMARY KEY CHECK (singleton=1), chat_id BIGINT NOT NULL CHECK (chat_id<0)
+    );
+    CREATE TABLE IF NOT EXISTS ElectricityMigration (
+        singleton INTEGER PRIMARY KEY CHECK(singleton=1), token TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS ElectricityBoard (
+        chat_id BIGINT PRIMARY KEY, page INTEGER NOT NULL DEFAULT 0
+    );
+    CREATE TABLE IF NOT EXISTS ElectricityStarted (user_id BIGINT PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS ElectricityQueue (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL,
+        version TEXT UNIQUE NOT NULL, changes INTEGER NOT NULL, warning INTEGER NOT NULL,
+        shared INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(chat_id,city,line)
+    );
+    CREATE TABLE IF NOT EXISTS ElectricityWatch (
+        chat_id BIGINT NOT NULL, city TEXT NOT NULL, line TEXT NOT NULL, user_id BIGINT NOT NULL,
+        changes INTEGER NOT NULL DEFAULT 0, warning INTEGER NOT NULL DEFAULT 0,
+        PRIMARY KEY(chat_id,city,line,user_id),
+        FOREIGN KEY(chat_id,city,line) REFERENCES ElectricityQueue(chat_id,city,line)
+            ON UPDATE CASCADE ON DELETE CASCADE
     );
     CREATE TABLE IF NOT EXISTS GameMonth (
         chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, period TEXT NOT NULL,
@@ -278,6 +309,8 @@ async def init_db(url: str | None = None) -> None:
     CREATE UNIQUE INDEX IF NOT EXISTS monthly_award_once
         ON MonthlyAward(chat_id, year, month, award_type);
     """)
+    from app.db.repositories.electricity import migrate_legacy
+    await migrate_legacy(_db)
 
 
 async def _run_migrations(db: Database):
