@@ -1,5 +1,8 @@
 import logging
 import math
+from html import escape
+from app.db.repositories.locales import delivery_locale
+from app.i18n import language
 
 from aiogram import Router, F
 from aiogram.filters import Command
@@ -9,7 +12,7 @@ from aiogram.types import (
     CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message,
 )
 
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.i18n import personal, tr
 from app.utils.helpers import accessible_message
 from app.services.access import AccessPolicy
 from app.db.repositories import feedback as feedback_repo
@@ -27,9 +30,9 @@ PAGE_SIZE = 5
 _seen_media_groups: set[str] = set()
 
 CATEGORIES = {
-    "bug":       ("🐛", "Баг"),
-    "idea":      ("💡", "Идея"),
-    "complaint": ("😤", "Жалоба"),
+    "bug":       ("🐛", "feedback.categories"),
+    "idea":      ("💡", "feedback.categories_2"),
+    "complaint": ("😤", "feedback.categories_3"),
 }
 
 
@@ -43,9 +46,9 @@ class SuperadminReplyForm(StatesGroup):
 
 def _category_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🐛 Баг", callback_data="feedback:cat:bug"),
-        InlineKeyboardButton(text="💡 Идея", callback_data="feedback:cat:idea"),
-        InlineKeyboardButton(text="😤 Жалоба", callback_data="feedback:cat:complaint"),
+        InlineKeyboardButton(text=tr("feedback.category_kb"), callback_data="feedback:cat:bug"),
+        InlineKeyboardButton(text=tr("feedback.category_kb_2"), callback_data="feedback:cat:idea"),
+        InlineKeyboardButton(text=tr("feedback.category_kb_3"), callback_data="feedback:cat:complaint"),
     ]])
 
 
@@ -54,13 +57,13 @@ def _backlog_kb(items: list[dict], page: int, total: int) -> InlineKeyboardMarku
     for item in items:
         icon, label = CATEGORIES.get(item["category"], ("📣", item["category"]))
         who = f"@{item['username']}" if item["username"] else f"id{item['user_id']}"
-        preview = (item["text"] or "[медиа]")[:50]
+        preview = (item["text"] or tr("feedback.backlog_kb"))[:50]
         rows.append([InlineKeyboardButton(
             text=f"{icon} #{item['id']} {who}: {preview}",
             callback_data="backlog:noop",
         )])
         rows.append([InlineKeyboardButton(
-            text="✅ Закрыть",
+            text=tr("feedback.backlog_kb_2"),
             callback_data=f"backlog:close:{item['id']}",
         )])
 
@@ -77,7 +80,7 @@ def _backlog_kb(items: list[dict], page: int, total: int) -> InlineKeyboardMarku
 
 async def cmd_feedback(message: Message, state: FSMContext) -> None:
     await message.answer(
-        "📣 <b>Обратная связь</b>\n\nВыбери тип:",
+        tr("feedback.cmd_feedback"),
         reply_markup=_category_kb(),
         parse_mode="HTML",
     )
@@ -91,11 +94,11 @@ async def cmd_feedback_command(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data.startswith("feedback:cat:"))
 async def cb_pick_category(callback: CallbackQuery, state: FSMContext) -> None:
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     cat = callback.data.split(":")[2]
     if cat not in CATEGORIES:
-        await callback.answer("Неизвестная категория.", show_alert=True)
+        await callback.answer(tr("feedback.cb_pick_category", locale=personal.get()), show_alert=True)
         return
 
     icon, label = CATEGORIES[cat]
@@ -103,9 +106,7 @@ async def cb_pick_category(callback: CallbackQuery, state: FSMContext) -> None:
     await state.update_data(category=cat)
 
     await callback.message.edit_text(
-        f"📣 <b>{icon} {label}</b>\n\n"
-        "Отправь сообщение — текст, голосовое, фото, кружочек, что угодно.\n"
-        "Для отмены: /cancel",
+        tr("feedback.cb_pick_category_2", icon=icon, label=tr(label)),
         parse_mode="HTML",
     )
     await callback.answer()
@@ -139,11 +140,11 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
         message.document or message.sticker
     )
     if not has_content:
-        await message.answer("❌ Отправь текст, фото, голосовое или кружочек.")
+        await message.answer(tr("feedback.process_feedback"))
         return
 
     if message.text and len(message.text) > 2000:
-        await message.answer(f"❌ Слишком длинный текст ({len(message.text)} символов). Максимум — 2000.")
+        await message.answer(tr("feedback.process_feedback_2", length=len(message.text)))
         return
 
     data = await state.get_data()
@@ -153,7 +154,6 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
     user = message.from_user
     chat = message.chat
     icon, label = CATEGORIES[category]
-    chat_info = f"{chat.title} ({chat.id})" if chat.title else f"лс ({chat.id})"
     user_info = f"@{user.username}" if user.username else user.first_name
 
     # Сохраняем в БД
@@ -166,27 +166,37 @@ async def process_feedback(message: Message, state: FSMContext) -> None:
     # Уведомляем суперадмина
     if cfg.SUPERADMIN_ID and message.bot is not None:
         try:
-            reply_kb = InlineKeyboardMarkup(inline_keyboard=[[
-                InlineKeyboardButton(
-                    text="✉️ Ответить",
-                    callback_data=f"feedback:reply:{user.id}:{chat.id}",
-                ),
-            ]])
-            await message.bot.send_message(
-                cfg.SUPERADMIN_ID,
-                f"{icon} <b>{label}</b>\n\n"
-                f"Кто: {user_info} ({user.id})\n"
-                f"Откуда: {chat_info}",
-                parse_mode="HTML",
-                reply_markup=reply_kb,
-            )
+            with language(await delivery_locale(cfg.SUPERADMIN_ID)):
+                chat_info = f"{chat.title} ({chat.id})" if chat.title else tr(
+                    "feedback.process_feedback_3",
+                    chat_id=chat.id,
+                )
+                reply_kb = InlineKeyboardMarkup(inline_keyboard=[[
+                    InlineKeyboardButton(
+                        text=tr("feedback.process_feedback_4"),
+                        callback_data=f"feedback:reply:{user.id}:{chat.id}",
+                    ),
+                ]])
+                await message.bot.send_message(
+                    cfg.SUPERADMIN_ID,
+                    tr(
+                        "feedback.process_feedback_5",
+                        icon=icon,
+                        label=tr(label),
+                        user_info=escape(user_info),
+                        user_id=user.id,
+                        chat_info=escape(chat_info),
+                    ),
+                    parse_mode="HTML",
+                    reply_markup=reply_kb,
+                )
             await message.forward(cfg.SUPERADMIN_ID)
         except Exception:
             logger.exception("Не удалось отправить фидбек суперадмину")
 
     await answer_menu(
         message,
-        "✅ Спасибо! Сообщение отправлено разработчику.",
+        tr("feedback.process_feedback_6"),
         reply_markup=kb_start(),
     )
 
@@ -204,7 +214,7 @@ async def _allow_review(callback: CallbackQuery, access: AccessPolicy) -> bool:
 @router.callback_query(F.data.startswith("feedback:reply:"))
 async def cb_start_reply(callback: CallbackQuery, state: FSMContext, access: AccessPolicy) -> None:
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     if not await _allow_review(callback, access):
         return
@@ -217,7 +227,7 @@ async def cb_start_reply(callback: CallbackQuery, state: FSMContext, access: Acc
     await state.update_data(target_user_id=target_user_id, target_chat_id=target_chat_id)
 
     await callback.message.edit_reply_markup(reply_markup=None)
-    await callback.message.answer("✏️ Напиши ответ пользователю (или /cancel для отмены):")
+    await callback.message.answer(tr("feedback.cb_start_reply"))
     await callback.answer()
 
 
@@ -233,25 +243,27 @@ async def process_superadmin_reply(message: Message, state: FSMContext, access: 
 
     target_user_id = data["target_user_id"]
     target_chat_id = data["target_chat_id"]
-    reply_text = f"💬 <b>Ответ разработчика:</b>\n\n{message.text}"
+    async def reply_text(target: int) -> str:
+        return tr("feedback.process_superadmin_reply", locale=await delivery_locale(target),
+                  message_text=escape(message.text or ""))
 
     # Пробуем отправить в лс
     try:
-        await message.bot.send_message(target_user_id, reply_text, parse_mode="HTML")
-        await message.answer("✅ Ответ отправлен пользователю в лс.")
+        await message.bot.send_message(target_user_id, await reply_text(target_user_id), parse_mode="HTML")
+        await message.answer(tr("feedback.process_superadmin_reply_2"))
         return
     except Exception:
         logger.debug("Не удалось отправить ответ в лс user_id=%s", target_user_id)
 
     # Если лс недоступно — пробуем в чат
     try:
-        await message.bot.send_message(target_chat_id, reply_text, parse_mode="HTML")
-        await message.answer("✅ Ответ отправлен в чат (лс недоступно).")
+        await message.bot.send_message(target_chat_id, await reply_text(target_chat_id), parse_mode="HTML")
+        await message.answer(tr("feedback.process_superadmin_reply_3"))
         return
     except Exception:
         logger.debug("Не удалось отправить ответ в чат chat_id=%s", target_chat_id)
 
-    await message.answer("❌ Не удалось доставить ответ ни в лс, ни в чат.")
+    await message.answer(tr("feedback.process_superadmin_reply_4"))
 
 
 # ── Беклог (только суперадмин) ──────────────────────────────────────
@@ -259,7 +271,7 @@ async def process_superadmin_reply(message: Message, state: FSMContext, access: 
 async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
     total = await feedback_repo.count_open_feedback()
     if total == 0:
-        text = "✅ Беклог пуст — открытых обращений нет."
+        text = tr("feedback.show_backlog")
         if isinstance(target, CallbackQuery):
             if accessible_message(target.message):
                 await target.message.edit_text(text)
@@ -269,7 +281,7 @@ async def _show_backlog(target: Message | CallbackQuery, page: int = 0) -> None:
 
     items = await feedback_repo.get_open_feedback(limit=PAGE_SIZE, offset=page * PAGE_SIZE)
     kb = _backlog_kb(items, page, total)
-    text = f"📋 <b>Беклог</b> — открытых: {total}"
+    text = tr("feedback.show_backlog_2", total=total)
 
     if isinstance(target, CallbackQuery):
         if accessible_message(target.message):
@@ -286,7 +298,7 @@ async def cmd_backlog(message: Message, access: AccessPolicy) -> None:
     if not access.is_superadmin(message.from_user.id):
         return
     if not access.can_review_feedback(message.from_user.id, message.chat):
-        await message.answer("Список обращений доступен только в личном чате с ботом.")
+        await message.answer(tr("feedback.cmd_backlog"))
         return
     await _show_backlog(message)
 
@@ -294,7 +306,7 @@ async def cmd_backlog(message: Message, access: AccessPolicy) -> None:
 @router.callback_query(F.data.startswith("backlog:page:"))
 async def cb_backlog_page(callback: CallbackQuery, access: AccessPolicy) -> None:
     if not callback.data:
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     if not await _allow_review(callback, access):
         return
@@ -305,13 +317,13 @@ async def cb_backlog_page(callback: CallbackQuery, access: AccessPolicy) -> None
 @router.callback_query(F.data.startswith("backlog:close:"))
 async def cb_backlog_close(callback: CallbackQuery, access: AccessPolicy) -> None:
     if not callback.data:
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     if not await _allow_review(callback, access):
         return
     feedback_id = int(callback.data.split(":")[2])
     await feedback_repo.close_feedback(feedback_id)
-    await callback.answer("✅ Закрыто")
+    await callback.answer(tr("feedback.cb_backlog_close", locale=personal.get()))
     # Обновляем список с той же страницы
     await _show_backlog(callback, page=0)
 

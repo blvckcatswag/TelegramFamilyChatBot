@@ -1,10 +1,11 @@
+from app.i18n import group_language
 import logging
 
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.i18n import personal, tr
 from app.config import settings as cfg
 from app.utils.helpers import accessible_message, safe_edit_text
 from .cactus_service import water
@@ -25,6 +26,7 @@ async def _build_cactus_response(chat_id: int, user_id: int, bot: Bot) -> str:
     return text
 
 
+@group_language()
 async def play_cactus(message: Message, bot: Bot):
     """Command / reply-keyboard path: delete previous message, send new."""
     if message.from_user is None:
@@ -50,9 +52,10 @@ async def cmd_cactus(message: Message, bot: Bot):
 
 
 @router.callback_query(F.data == "game:cactus")
+@group_language()
 async def cb_cactus(callback: CallbackQuery, bot: Bot):
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     try:
         text = await _build_cactus_response(

@@ -1,10 +1,11 @@
+from app.i18n import group_language
 import logging
 
 from aiogram import Router, F, Bot
 from aiogram.filters import Command
 from aiogram.types import Message, CallbackQuery
 
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.i18n import personal, tr
 from app.utils.helpers import accessible_message, safe_edit_text
 from .cat_service import play_cat
 
@@ -15,6 +16,7 @@ logger = logging.getLogger(__name__)
 _last_cat_msg: dict[tuple[int, int], int] = {}
 
 
+@group_language()
 async def _send_cat(message: Message, bot: Bot, user_id: int, action: str):
     """Command path: delete previous message, send new."""
     chat_id = message.chat.id
@@ -31,10 +33,11 @@ async def _send_cat(message: Message, bot: Bot, user_id: int, action: str):
     _last_cat_msg[key] = sent.message_id
 
 
+@group_language()
 async def _edit_cat(callback: CallbackQuery, action: str):
     """Callback path: edit the callback message, use correct user_id."""
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     try:
         text = await play_cat(

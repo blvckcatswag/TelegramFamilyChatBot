@@ -26,7 +26,7 @@ async def get_or_create_chat(
     )
 
     await db.execute(
-        "INSERT INTO Settings (chat_id) VALUES ($1) ON CONFLICT (chat_id) DO NOTHING",
+        "INSERT INTO Settings (chat_id, locale) VALUES ($1, NULL) ON CONFLICT (chat_id) DO NOTHING",
         chat_id,
     )
     await db.execute(
@@ -139,7 +139,7 @@ async def _migrate_chat(db, postgres, old_chat_id, new_chat_id):
 
     # Copy Settings values from old to new
     await db.execute(
-        "INSERT INTO Settings (chat_id) VALUES ($1) ON CONFLICT (chat_id) DO NOTHING",
+        "INSERT INTO Settings (chat_id, locale) VALUES ($1, NULL) ON CONFLICT (chat_id) DO NOTHING",
         new_chat_id,
     )
     old_settings = await db.fetchrow("SELECT * FROM Settings WHERE chat_id=$1", old_chat_id)
@@ -147,12 +147,11 @@ async def _migrate_chat(db, postgres, old_chat_id, new_chat_id):
         await db.execute(
             """UPDATE Settings SET
                weather_enabled=$1, weather_time=$2, translator_enabled=$3,
-               games_enabled=$4, birthdays_enabled=$5
+               games_enabled=$4, birthdays_enabled=$5, locale=$7
                WHERE chat_id=$6""",
             old_settings["weather_enabled"], old_settings["weather_time"],
             old_settings["translator_enabled"], old_settings["games_enabled"],
-            old_settings["birthdays_enabled"],
-            new_chat_id,
+            old_settings["birthdays_enabled"], new_chat_id, old_settings["locale"],
         )
         await db.execute("DELETE FROM Settings WHERE chat_id=$1", old_chat_id)
 

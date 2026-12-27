@@ -1,3 +1,4 @@
+from app.i18n import group_language, tr
 from aiogram import Router
 from aiogram.filters import Command
 from aiogram.types import Message, MessageReactionUpdated, ReactionTypeEmoji, ReactionTypePaid
@@ -41,22 +42,23 @@ async def on_reaction(event: MessageReactionUpdated):
 
 
 @router.message(Command("top_reactions"))
+@group_language()
 async def cmd_top_reactions(message: Message):
     top = await reactions_repo.get_top_reactions(message.chat.id, 5)
     if not top:
-        await message.answer("👍 Нет реакций за этот месяц.")
+        await message.answer(tr("reactions.cmd_top_reactions"))
         return
 
-    lines = ["👍 <b>Топ-5 реакций месяца</b>\n"]
+    lines = [tr("reactions.cmd_top_reactions_2")]
     for i, r in enumerate(top, 1):
-        lines.append(f"{i}. {r['emoji']} — {r['cnt']} раз")
+        lines.append(tr("reactions.cmd_top_reactions_3", i=i, emoji=r['emoji'], count=r['cnt']))
 
     received = await reactions_repo.get_reactions_received_top(message.chat.id)
     if received:
-        lines.append("\n<b>Кто получает больше всех:</b>")
+        lines.append(tr("reactions.cmd_top_reactions_4"))
         for i, r in enumerate(received[:5], 1):
             name = r.get("first_name") or r.get("username") or "?"
-            lines.append(f"{i}. {name} — {r['cnt']} реакций")
+            lines.append(tr("reactions.cmd_top_reactions_5", i=i, name=name, count=r['cnt']))
 
     await message.answer("\n".join(lines), parse_mode="HTML")
 
@@ -67,7 +69,6 @@ async def cmd_my_reactions(message: Message):
         return
     count = await reactions_repo.get_my_reactions_count(message.chat.id, message.from_user.id)
     await message.answer(
-        f"👍 <b>Твои реакции</b>\n\n"
-        f"Твои сообщения получили: <b>{count}</b> реакций",
+        tr("reactions.cmd_my_reactions", count=count),
         parse_mode="HTML",
     )

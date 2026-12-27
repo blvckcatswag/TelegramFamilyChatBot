@@ -1,3 +1,5 @@
+from app.db.repositories.locales import delivery_locale
+from app.i18n import tr
 import logging
 import traceback
 from html import escape
@@ -46,7 +48,11 @@ async def global_error_handler(event: ErrorEvent, bot: Bot) -> None:
     if not cfg.SUPERADMIN_ID:
         return
 
-    text = f"🚨 <b>Необработанная ошибка</b>\n\n<pre>{escape(summary)}</pre>"
+    text = tr(
+        "bot.error_handler.global_error_handler",
+        locale=await delivery_locale(cfg.SUPERADMIN_ID),
+        escape_summary=escape(summary),
+    )
 
     try:
         await bot.send_message(cfg.SUPERADMIN_ID, text)

@@ -131,6 +131,8 @@ async def test_limiter_shares_window_and_recovers(member, monkeypatch):
 ])
 async def test_message_cache_only_stores_author(monkeypatch, kind, text):
     for module, name in [
+        (middleware.locales, "user_locale"),
+        (middleware.locales, "destination_locale"),
         (repo.chats, "is_chat_banned"),
         (repo.chats, "get_or_create_chat"),
         (repo.users, "get_or_create_user"),

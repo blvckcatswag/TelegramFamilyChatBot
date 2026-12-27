@@ -48,7 +48,11 @@ async def test_selection(monkeypatch):
         summary = await power.morning_summary(1, {})
         assert len(summary.splitlines()) == 2
         assert "Полтава 4.2 · ⚪ нет данных" in summary
-        assert power.brief_status("🟢 Свет есть\n15:00 · 🔴 Света нет (через 2 ч)") == "🟢 Отключение в 15:00"
+        now = datetime.fromisoformat("2026-12-17T13:00:00+02:00")
+        assert power.brief_status({
+            "operator": {"updated_at": now.isoformat(), "stale": False},
+            "group": {"state": "on", "next_state": "off", "next_at": now.replace(hour=15).isoformat()},
+        }, now) == "🟢 Отключение в 15:00"
         bot = AsyncMock()
         message.bot = bot
         message.answer.return_value.message_id = 456

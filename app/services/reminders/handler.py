@@ -1,13 +1,25 @@
 from html import escape
-from aiogram import Router, F
+
+from aiogram import F, Router
 from aiogram.filters import Command
-from aiogram.types import Message, CallbackQuery
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, Message
+
+from app.bot.keyboards.inline import (
+    back_to_menu_kb,
+    reminder_delete_kb,
+    reminders_menu_kb,
+)
+from app.i18n import group_language, personal, tr
+from app.utils.helpers import (
+    accessible_message,
+    now_kyiv,
+    safe_edit_reply_markup,
+    safe_edit_text,
+)
+
 from .service import ReminderService, parse_reminder_time
-from app.texts.core import BUTTON_UNAVAILABLE
-from app.bot.keyboards.inline import reminder_delete_kb, back_to_menu_kb, reminders_menu_kb
-from app.utils.helpers import accessible_message, now_kyiv, safe_edit_text, safe_edit_reply_markup
 
 router = Router()
 
@@ -21,23 +33,22 @@ class ReminderForm(StatesGroup):
 async def cmd_remind(message: Message, state: FSMContext):
     await state.set_state(ReminderForm.waiting_text)
     await message.answer(
-        "📝 <b>Новое напоминание</b>\n\n"
-        "Напиши текст напоминания:",
+        tr("reminders.cmd_remind"),
         parse_mode="HTML",
     )
 
 
 @router.callback_query(F.data == "remind:create")
+@group_language()
 async def cb_remind_create(callback: CallbackQuery, state: FSMContext):
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     await state.clear()
     await state.set_state(ReminderForm.waiting_text)
     await safe_edit_text(
         callback.message,
-        "📝 <b>Новое напоминание</b>\n\n"
-        "Напиши текст напоминания:",
+        tr("reminders.cmd_remind"),
         parse_mode="HTML",
     )
     await callback.answer()
@@ -49,18 +60,15 @@ async def process_reminder_text(message: Message, state: FSMContext):
         return
     text = message.text.strip() if message.text else ""
     if not text:
-        await message.answer("❌ Текст напоминания не может быть пустым.")
+        await message.answer(tr("reminders.process_reminder_text"))
         return
     if len(text) > 500:
-        await message.answer(f"❌ Слишком длинный текст ({len(text)} символов). Максимум — 500.")
+        await message.answer(tr("reminders.process_reminder_text_2", length=len(text)))
         return
     await state.update_data(text=text, chat_id=message.chat.id, user_id=message.from_user.id)
     await state.set_state(ReminderForm.waiting_time)
     await message.answer(
-        "⏰ Когда напомнить?\n\n"
-        "Формат: <code>DD.MM.YYYY HH:MM</code>\n"
-        "Пример: <code>25.12.2026 09:00</code>\n\n"
-        "Или просто время (сегодня или завтра): <code>18:30</code>",
+        tr("reminders.process_reminder_text_3"),
         parse_mode="HTML",
     )
 
@@ -68,18 +76,17 @@ async def process_reminder_text(message: Message, state: FSMContext):
 @router.message(ReminderForm.waiting_time)
 async def process_reminder_time(message: Message, state: FSMContext, reminder_service: ReminderService):
     if not message.text:
-        await message.answer("❌ Пожалуйста, отправь время текстом.\nПример: <code>25.12.2026 09:00</code>", parse_mode="HTML")
+        await message.answer(tr("reminders.process_reminder_time"), parse_mode="HTML")
         return
     now = now_kyiv()
     run_at = parse_reminder_time(message.text, now)
     if not run_at:
-        await message.answer("❌ Не понял время. Попробуй формат: DD.MM.YYYY HH:MM")
+        await message.answer(tr("reminders.process_reminder_time_2"))
         return
 
     if run_at <= now:
         await message.answer(
-            "❌ Эта дата уже прошла. Укажи дату в будущем.\n"
-            "Пример: <code>25.12.2026 09:00</code>",
+            tr("reminders.process_reminder_time_3"),
             parse_mode="HTML",
         )
         return
@@ -92,13 +99,15 @@ async def process_reminder_time(message: Message, state: FSMContext, reminder_se
     )
 
     if reminder_id is None:
-        await message.answer("❌ Лимит напоминаний достигнут!")
+        await message.answer(tr("reminders.process_reminder_time_4"))
         return
 
     await message.answer(
-        f"✅ Напоминание создано!\n"
-        f"📝 {escape(data['text'])}\n"
-        f"⏰ {run_at.strftime('%d.%m.%Y %H:%M')} (Киев)",
+        tr(
+            "reminders.process_reminder_time_5",
+            reminder=escape(data['text']),
+            when=run_at.strftime('%d.%m.%Y %H:%M'),
+        ),
         reply_markup=back_to_menu_kb(),
     )
 
@@ -107,52 +116,54 @@ async def process_reminder_time(message: Message, state: FSMContext, reminder_se
 async def cmd_reminders(message: Message, reminder_service: ReminderService):
     reminders = await reminder_service.list_active(message.chat.id)
     if not reminders:
-        await message.answer("📋 Нет активных напоминаний.", reply_markup=back_to_menu_kb())
+        await message.answer(tr("reminders.cmd_reminders"), reply_markup=back_to_menu_kb())
         return
     await message.answer(
-        "📋 <b>Активные напоминания</b>\nНажми для удаления:",
+        tr("reminders.cmd_reminders_2"),
         reply_markup=reminder_delete_kb(reminders), parse_mode="HTML",
     )
 
 
 @router.callback_query(F.data == "remind:list")
+@group_language()
 async def cb_remind_list(callback: CallbackQuery, reminder_service: ReminderService):
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     reminders = await reminder_service.list_active(callback.message.chat.id)
     if not reminders:
         await safe_edit_text(
             callback.message,
-            "📋 Нет активных напоминаний.",
+            tr("reminders.cmd_reminders"),
             reply_markup=reminders_menu_kb(),
         )
     else:
         await safe_edit_text(
             callback.message,
-            "📋 <b>Активные напоминания</b>\nНажми для удаления:",
+            tr("reminders.cmd_reminders_2"),
             reply_markup=reminder_delete_kb(reminders), parse_mode="HTML",
         )
     await callback.answer()
 
 
 @router.callback_query(F.data.startswith("remind:del:"))
+@group_language()
 async def cb_remind_delete(callback: CallbackQuery, reminder_service: ReminderService):
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     reminder_id = int(callback.data.split(":")[2])
     chat_id = callback.message.chat.id
     if not await reminder_service.delete(reminder_id, chat_id, callback.from_user.id):
-        await callback.answer("Удалить напоминание может автор или владелец чата.", show_alert=True)
+        await callback.answer(tr("reminders.cb_remind_delete", locale=personal.get()), show_alert=True)
         return
 
     reminders = await reminder_service.list_active(chat_id)
     if not reminders:
         await safe_edit_text(callback.message,
-            "✅ Удалено! Напоминаний больше нет.",
+            tr("reminders.cb_remind_delete_2"),
             reply_markup=reminders_menu_kb(),
         )
     else:
         await safe_edit_reply_markup(callback.message, reply_markup=reminder_delete_kb(reminders))
-    await callback.answer("✅ Удалено")
+    await callback.answer(tr("reminders.cb_remind_delete_3", locale=personal.get()))

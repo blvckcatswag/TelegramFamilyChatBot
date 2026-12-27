@@ -1,4 +1,5 @@
 """Own active rounds and their timeouts for one dispatcher."""
+from app.i18n import tr
 import asyncio
 import logging
 from math import ceil
@@ -67,7 +68,7 @@ class BlackjackService:
         """Занимаем меню до создания стола. При отказе возвращаем таймер меню."""
         session = self.sessions.get(key)
         if not session or session.message_id != message_id or session.busy or session.game:
-            raise InvalidMove("Открой своё меню /blackjack.")
+            raise InvalidMove(tr("games.blackjack.service.opening_table"))
         session.busy = True
         if session.timer:
             session.timer.cancel()
@@ -83,7 +84,7 @@ class BlackjackService:
                 del self.sessions[key]
 
     @contextmanager
-    def updating_display(self, key: Key, message_id: int):
+    def updating_display(self, key: Key, message_id: int, *, refresh_only: bool = False):
         """Не принимаем ход со старой клавиатуры до окончания обновления."""
         session = self.sessions.get(key)
         if session is None:
@@ -103,7 +104,7 @@ class BlackjackService:
         finally:
             session.busy = False
             if self.sessions.get(key) is session:
-                self._arm(key, session)
+                self._arm(key, session, renew=not refresh_only)
 
     def display_updated(self, key: Key):
         session = self.sessions.get(key)
@@ -112,22 +113,23 @@ class BlackjackService:
 
     def open(self, key: Key, message_id: int, *, menu_id: str | None = None):
         if key in self.sessions:
-            raise InvalidMove("У тебя уже идёт игра!")
+            raise InvalidMove(tr("games.blackjack.service.open"))
         session = Session(message_id, menu_id=menu_id)
         self.sessions[key] = session
         self._arm(key, session)
 
-    def _arm(self, key: Key, session: Session):
-        session.deadline = asyncio.get_running_loop().time() + self.timeout
-        session.token = uuid4().hex
+    def _arm(self, key: Key, session: Session, *, renew: bool = True):
+        if renew:
+            session.deadline = asyncio.get_running_loop().time() + self.timeout
+            session.token = uuid4().hex
         session.timer = asyncio.create_task(self._expire(key, session))
 
     def _available(self, key: Key, token: str | None = None) -> Session:
         session = self.sessions.get(key)
         if not session or (token is not None and session.token != token):
-            raise InvalidMove("Кнопка устарела или принадлежит другому игроку.")
+            raise InvalidMove(tr("games.blackjack.service.available"))
         if session.busy:
-            raise InvalidMove("Дождись завершения хода.")
+            raise InvalidMove(tr("games.blackjack.service.available_2"))
         return session
 
     def offer(self, key: Key) -> tuple[str, int]:
@@ -145,7 +147,7 @@ class BlackjackService:
         except MissingSoloReservation as error:
             if self.sessions.get(key) is session:
                 del self.sessions[key]
-            raise InvalidMove("Игра отменена. Начни заново через /blackjack.") from error
+            raise InvalidMove(tr("games.blackjack.service.resume")) from error
         finally:
             session.busy = False
             if self.sessions.get(key) is session:
@@ -189,20 +191,32 @@ class BlackjackService:
             timer.cancel()
         await asyncio.gather(*timers, return_exceptions=True)
 
+    async def move_button(
+        self, key: Key, message_id: int, action: str, stake: int, revision: str,
+    ) -> tuple[tuple[BlackjackGame, Result | None, int], bool]:
+        """Кнопка предыдущей руки может только повторно показать текущие карты."""
+        session = self.sessions.get(key)
+        refresh_only = bool(session and session.game and (
+            session.needs_refresh or (action != "stake" and revision != session.game.revision)
+        ))
+        state = await self.move(key, message_id, action, stake, refresh_only=refresh_only)
+        return state, refresh_only
+
     async def move(
-        self, key: Key, message_id: int, action: str, stake: int = 0,
+        self, key: Key, message_id: int, action: str, stake: int = 0, *, refresh_only: bool = False,
     ) -> tuple[BlackjackGame, Result | None, int]:
         session = self.sessions.get(key)
         if not session or session.message_id != message_id:
-            raise InvalidMove("Игра не найдена, начни заново.")
+            raise InvalidMove(tr("games.blackjack.service.move"))
         if session.busy:
-            raise InvalidMove("Дождись завершения хода.")
-        if not session.needs_refresh:
+            raise InvalidMove(tr("games.blackjack.service.available_2"))
+        refresh_only = refresh_only or session.needs_refresh
+        if not refresh_only:
             if action == "stake":
                 if session.game or not valid_stake(stake):
-                    raise InvalidMove("Ставка недоступна.")
+                    raise InvalidMove(tr("games.blackjack.service.move_2"))
             elif not session.game or action not in ("hit", "stand", "double"):
-                raise InvalidMove("Ход недоступен.")
+                raise InvalidMove(tr("games.blackjack.service.move_3"))
 
         session.busy = True
         if session.timer:
@@ -214,19 +228,19 @@ class BlackjackService:
                 balance = await self.escrow.solo_balance(*key, game.stake)
             else:
                 balance = (await self.accounts.get_blackjack_profile(*key))["balance"]
-            if session.needs_refresh:
+            if refresh_only:
                 # Первое нажатие со старой клавиатуры только обновляет руку.
                 return game, None, balance
             if action == "stake":
                 if balance < stake:
-                    raise InvalidMove(f"Недостаточно кредитов! Доступно: {balance}💰.")
+                    raise InvalidMove(tr("games.blackjack.service.move_4", balance=balance))
                 if len(self.shoes.get(key, [])) > 78:
                     game._deck = self.shoes[key].copy()
                 game.deal()
                 result = game.natural()
             else:
                 if action == "double" and not game.can_double(balance):
-                    raise InvalidMove("Удвоение недоступно. Проверь баланс и число карт.")
+                    raise InvalidMove(tr("games.blackjack.service.move_5"))
                 result = game.play(action, balance)
             if result is not None:
                 if self.escrow:
@@ -241,7 +255,8 @@ class BlackjackService:
             else:
                 if not session.game and self.escrow:
                     if not await self.escrow.reserve_solo(*key, stake):
-                        raise InvalidMove("Недостаточно кредитов!")
+                        raise InvalidMove(tr("games.blackjack.service.move_6"))
+                game.revision = uuid4().hex[:16]
                 session.game = game
             if key not in self.shoes and len(self.shoes) >= 1024:
                 self.shoes.pop(next(iter(self.shoes)))
@@ -250,8 +265,8 @@ class BlackjackService:
         except MissingSoloReservation as error:
             if self.sessions.get(key) is session:
                 del self.sessions[key]
-            raise InvalidMove("Игра отменена. Начни заново через /blackjack.") from error
+            raise InvalidMove(tr("games.blackjack.service.resume")) from error
         finally:
             session.busy = False
             if self.sessions.get(key) is session:
-                self._arm(key, session)
+                self._arm(key, session, renew=not refresh_only)

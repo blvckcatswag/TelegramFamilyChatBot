@@ -2,10 +2,9 @@
 import json
 import random
 from typing import cast
-from html import escape
 
 from app.models.roulette import Player, RouletteRow, Round
-from app.texts.roulette import ROULETTE_DEATH, ROULETTE_SURVIVE
+from app.texts.roulette import ROULETTE_SURVIVE
 
 
 def _parse_game(row: RouletteRow | Round) -> Round:
@@ -51,14 +50,14 @@ def shoot(game: Round, solo: bool = False):
     if not player or game["phase"] != "playing":
         raise ValueError("No active turn")
     game["shot_count"] += 1
-    name = escape(player["name"])
+    name = player["name"]
     if game["shot_count"] == game["bullet_pos"]:
         game["loser_id"] = player["id"]
-        game["results"].append(ROULETTE_DEATH.format(name=name))
+        game["results"].append({"kind": "death", "name": name, "variant": 0})
         game["phase"] = "finished"
     else:
-        line = random.choice(ROULETTE_SURVIVE).format(name=name)
-        game["results"].append(line if solo else f"✅ {line}")
+        variant = ROULETTE_SURVIVE.index(random.choice(ROULETTE_SURVIVE))
+        game["results"].append({"kind": "solo" if solo else "survive", "name": name, "variant": variant})
         game["current_idx"] = (game["current_idx"] + 1) % len(game["play_order"])
         if solo:
             game["phase"] = "finished"
@@ -69,7 +68,7 @@ def miss_turn(game: Round):
     if order:
         idx = game["current_idx"] % len(order)
         player = order.pop(idx)
-        game["results"].append(f"🐔 {escape(player['name'])} — струсил! Выбывает")
+        game["results"].append({"kind": "miss", "name": player["name"], "variant": 0})
         game["current_idx"] = idx % len(order) if order else 0
     if not order:
         game["phase"] = "finished"

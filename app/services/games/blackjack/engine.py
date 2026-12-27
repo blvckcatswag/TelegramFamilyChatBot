@@ -39,6 +39,7 @@ class BlackjackGame:
     dealer_hand: list[str] = field(default_factory=list)
     doubled: bool = False
     _deck: list[str] = field(default_factory=new_deck)
+    revision: str = ""
 
     def _draw(self) -> str:
         return self._deck.pop()

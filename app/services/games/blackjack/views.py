@@ -1,3 +1,4 @@
+from app.i18n import game as phrase, tr
 from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.models.games import BlackjackProfile
@@ -21,20 +22,22 @@ def _win_rate(profile: BlackjackProfile) -> str:
 
 def render_offer(token: str, seconds: int):
     minutes, seconds = divmod(seconds, 60)
-    text = (f"🃏 У тебя уже идёт игра. До автоотмены {minutes} мин {seconds:02} сек.\n"
-            "При отмене ставка вернётся на баланс. Можно также отправить /cancel.")
+    text = (tr("games.blackjack.views.render_offer", minutes=minutes, seconds=seconds))
     return text, InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="Продолжить игру", callback_data=f"bj:resume:{token}")],
-        [InlineKeyboardButton(text="Отменить игру", callback_data=f"bj:cancel:{token}")],
+        [InlineKeyboardButton(text=tr("games.blackjack.views.render_offer_2"), callback_data=f"bj:resume:{token}")],
+        [InlineKeyboardButton(text=tr("games.blackjack.views.render_offer_3"), callback_data=f"bj:cancel:{token}")],
     ])
 
 
 def cancellation_text(amount: int) -> str:
-    return "Игра отменена." + (f" Возвращено {amount}💰." if amount else "")
+    return tr("games.blackjack.views.cancellation_text") + (tr(
+        "games.blackjack.views.cancellation_text_2",
+        amount=amount,
+    ) if amount else "")
 
 
 def render_menu(profile: BlackjackProfile, menu_id: str):
-    text = f"🃏 Блэкджек\n\n💰 Баланс: {profile['balance']}💰\n\nВыбери ставку:"
+    text = tr("games.blackjack.views.render_menu", profile__balance=profile['balance'])
     return text, _stake_kb(profile, menu_id)
 
 
@@ -51,48 +54,52 @@ def _stake_kb(profile: BlackjackProfile, menu_id: str) -> InlineKeyboardMarkup:
     if row:
         buttons.append(row)
     buttons.extend([
-        [InlineKeyboardButton(text="Своя ставка", callback_data=f"bj:custom:{menu_id}"),
-         InlineKeyboardButton(text="Общий стол", callback_data="bj:table")],
-        [InlineKeyboardButton(text="Правила", callback_data="bj:rules"),
-         InlineKeyboardButton(text="Статистика", callback_data="bj:stats")],
+        [InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb"), callback_data=f"bj:custom:{menu_id}"),
+         InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb_2"), callback_data="bj:table")],
+        [InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb_3"), callback_data="bj:rules"),
+         InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb_4"), callback_data="bj:stats")],
     ])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
 def title(wins):
-    return next(name for n, name in [(100, "Легенда"), (50, "Виртуоз"), (10, "Картёжник"),
-                                     (1, "Счастливчик"), (0, "Новичок")] if wins >= n)
+    return next(name for n, name in [(100, tr("games.blackjack.views.title")), (50, tr("games.blackjack.views.title_2")), (10, tr("games.blackjack.views.title_3")),
+                                     (1, tr("games.blackjack.views.title_4")), (0, tr("games.blackjack.views.title_5"))] if wins >= n)
 
 
 def achievements(profile):
-    badges = [(profile["total_games"] >= 100, "Первые сто · 100 партий"),
-              (profile["draws"] >= 10, "Миротворец · 10 ничьих"),
-              (profile["max_balance"] >= 10000, "На коне · рекорд 10 000")]
-    return f"Достижения {sum(ok for ok, _ in badges)}/3\n" + "\n".join(
+    badges = [(profile["total_games"] >= 100, tr("games.blackjack.views.achievements")),
+              (profile["draws"] >= 10, tr("games.blackjack.views.achievements_2")),
+              (profile["max_balance"] >= 10000, tr("games.blackjack.views.achievements_3"))]
+    return tr(
+        "games.blackjack.views.achievements_4",
+        sum__ok_for_ok____in_badges=sum((ok for ok, _ in badges)),
+    ) + "\n".join(
         ("✅ " if ok else "🔒 ") + name for ok, name in badges
     )
 
 
-def _action_kb(can_double: bool = False) -> InlineKeyboardMarkup:
+def _action_kb(can_double: bool, revision: str) -> InlineKeyboardMarkup:
+    suffix = f":{revision}" if revision else ""
     row = [
-        InlineKeyboardButton(text="🃏 Ещё", callback_data="bj:hit"),
-        InlineKeyboardButton(text="✋ Хватит", callback_data="bj:stand"),
+        InlineKeyboardButton(text=tr("games.blackjack.views.action_kb"), callback_data=f"bj:hit{suffix}"),
+        InlineKeyboardButton(text=tr("games.blackjack.views.action_kb_2"), callback_data=f"bj:stand{suffix}"),
     ]
     buttons = [row]
     if can_double:
-        buttons.append([InlineKeyboardButton(text="2️⃣ Удвоить ставку", callback_data="bj:double")])
+        buttons.append([InlineKeyboardButton(text=tr("games.blackjack.views.action_kb_3"), callback_data=f"bj:double{suffix}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
 def _play_again_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🔄 Сыграть ещё", callback_data="game:blackjack"),
+        InlineKeyboardButton(text=tr("games.blackjack.views.play_again_kb"), callback_data="game:blackjack"),
     ]])
 
 
 def _borrow_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🙏 Унизительно попросить в долг", callback_data="bj:borrow"),
+        InlineKeyboardButton(text=tr("games.blackjack.views.borrow_kb"), callback_data="bj:borrow"),
     ]])
 
 
@@ -107,9 +114,14 @@ def _game_text(game: BlackjackGame, dealer_hidden: bool = True) -> str:
         dscore_str = str(_score(game.dealer_hand))
 
     return (
-        f"🃏 <b>Блэкджек</b> | Ставка: {stake_label}\n\n"
-        f"<b>Дилер</b> [{dscore_str}]:\n  {dealer_display}\n\n"
-        f"<b>Ты</b> [{pscore}]:\n  {_hand_str(game.player_hand)}"
+        tr(
+            "games.blackjack.views.game_text",
+            stake_label=stake_label,
+            dscore_str=dscore_str,
+            dealer_display=dealer_display,
+            pscore=pscore,
+            hand_str_game_player_hand=_hand_str(game.player_hand),
+        )
     )
 
 
@@ -127,20 +139,26 @@ _DOUBLE = {
 
 def render_round(game: BlackjackGame, result: Result | None, balance: int):
     if result is None:
-        return _game_text(game), _action_kb(game.can_double(balance))
+        return _game_text(game), _action_kb(game.can_double(balance), game.revision)
     delta = game.payout(result)
     result_line = (_DOUBLE if game.doubled else _NORMAL)[result]
     new_balance = balance
     sign = "+" if delta > 0 else ""
     text = (
-        f"{_game_text(game, dealer_hidden=False)}\n\n"
-        f"{result_line}\n"
-        f"{'➕' if delta >= 0 else '➖'} {sign}{delta}💰 → Баланс: {new_balance}💰"
+        tr(
+            "games.blackjack.views.render_round",
+            game_text_game__dealer_hidden_=_game_text(game, dealer_hidden=False),
+            result_line=phrase(result_line),
+            if_delta____0_else='➕' if delta >= 0 else '➖',
+            sign=sign,
+            delta=delta,
+            new_balance=new_balance,
+        )
     )
     kb = _play_again_kb()
     if new_balance == 0:
         kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔄 Сыграть ещё", callback_data="game:blackjack")],
-            [InlineKeyboardButton(text="🙏 Унизительно попросить в долг", callback_data="bj:borrow")],
+            [InlineKeyboardButton(text=tr("games.blackjack.views.play_again_kb"), callback_data="game:blackjack")],
+            [InlineKeyboardButton(text=tr("games.blackjack.views.borrow_kb"), callback_data="bj:borrow")],
         ])
     return text, kb

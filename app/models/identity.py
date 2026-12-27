@@ -44,3 +44,4 @@ class Settings(TypedDict):
     translator_enabled: bool
     games_enabled: bool
     birthdays_enabled: bool
+    locale: str | None

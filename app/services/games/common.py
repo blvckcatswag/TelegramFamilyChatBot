@@ -8,6 +8,7 @@ from aiogram import Bot
 from aiogram.types import ChatPermissions
 
 from app.db.repositories import mutes
+from app.i18n import tr
 from app.utils.helpers import now_kyiv
 
 logger = logging.getLogger(__name__)
@@ -30,22 +31,25 @@ async def apply_mute(bot: Bot, chat_id: int, user_id: int, minutes: int,
     try:
         member = await bot.get_chat_member(chat_id, user_id)
         if member.status in ("creator", "administrator"):
-            return "ℹ️ Мут не применён (проигравший — админ/владелец чата)."
+            return tr("games.common.apply_mute")
         if member.status != "member":
-            return "ℹ️ Мут не применён — у игрока уже есть ограничения или он покинул чат."
+            return tr("games.common.apply_mute_2")
         until = now_kyiv() + timedelta(minutes=minutes)
         existing = await mutes.get_active_mute_until(chat_id, user_id)
         if existing and existing >= until:
-            return "ℹ️ Мут не изменён — уже действует более длинный."
+            return tr("games.common.apply_mute_3")
         await bot.restrict_chat_member(
             chat_id, user_id, permissions=ChatPermissions(can_send_messages=False), until_date=until,
         )
     except Exception:
         logger.warning("Could not apply %s mute", reason, exc_info=True)
-        return "ℹ️ Мут не применён."
+        return tr("games.common.apply_mute_4")
     try:
         await mutes.log_mute(chat_id, user_id, reason, until.isoformat())
     except Exception:
         logger.exception("Failed to record %s mute", reason)
-    label = f"{escape(name)} в муте" if name else "Мут"
-    return f"🔇 {label} на {minutes} мин."
+    label = tr(
+        "games.common.apply_mute_5",
+        escape_name=escape(name),
+    ) if name else tr("games.common.apply_mute_6")
+    return tr("games.common.apply_mute_7", label=label, minutes=minutes)

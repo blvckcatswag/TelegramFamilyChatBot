@@ -113,7 +113,8 @@ async def test_six_seats_through_dispatcher(monkeypatch):
         await feed(7, "/bet 124", snapshot=new_solo)
         if (-91, 7) in service.sessions:
             assert service.sessions[-91, 7].game.stake == 124
-            await feed(7, "bj:stand")
+            card = messages[-1]
+            await feed(7, card.reply_markup.inline_keyboard[0][1].callback_data)
         assert (await accounts.get_blackjack_profile(-91, 7))["total_games"] == 1
         await feed(1, "/blackjack")
         assert any(

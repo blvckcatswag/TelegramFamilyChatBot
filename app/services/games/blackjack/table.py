@@ -1,6 +1,8 @@
 """Правила общего стола. Все изменения применяются к копии из транзакции."""
 from dataclasses import dataclass, field
 
+from app.i18n import tr
+
 from .engine import BlackjackGame, _score, new_deck, valid_stake
 from .service import InvalidMove
 
@@ -48,23 +50,23 @@ class Table:
     def move(self, action: str, uid: int, name: str, now: int, stake: int = 0, *, games_enabled: bool = True):
         player = next((p for p in self.players if p.uid == uid), None)
         if action == "timeout" and now < self.deadline:
-            raise InvalidMove("Время ещё не вышло.")
+            raise InvalidMove(tr("games.blackjack.table.move"))
         if self.phase == "lobby":
             if action == "timeout" and not games_enabled:
                 self.phase = "closed"
             elif action == "start" and not games_enabled:
-                raise InvalidMove("Игры отключены.")
+                raise InvalidMove(tr("games.blackjack.table.move_2"))
             else:
                 self.lobby(action, uid, name, player, stake)
         elif self.phase == "play":
             current = self.turn
             if action != "timeout" and current is not player:
-                raise InvalidMove("Сейчас ход другого игрока.")
+                raise InvalidMove(tr("games.blackjack.table.move_3"))
             if action not in ("timeout", "hit", "stand", "double"):
-                raise InvalidMove("Дождись завершения раздачи.")
+                raise InvalidMove(tr("games.blackjack.table.move_4"))
             if action == "double":
                 if len(current.hands[0]) != 2:
-                    raise InvalidMove("Удвоить можно только на первых двух картах.")
+                    raise InvalidMove(tr("games.blackjack.table.move_5"))
                 current.doubled = True
                 current.stake *= 2
             if action in ("hit", "double"):
@@ -78,7 +80,7 @@ class Table:
         elif self.phase == "result" and action == "timeout":
             self.phase = "closed"
         else:
-            raise InvalidMove("Действие недоступно.")
+            raise InvalidMove(tr("games.blackjack.table.move_6"))
 
         if self.phase == "play" and not self.turn:
             self.finish()
@@ -96,7 +98,7 @@ class Table:
             elif len(self.players) < 6:
                 self.players.append(Seat(uid, name, stake))
             else:
-                raise InvalidMove("Все шесть мест заняты.")
+                raise InvalidMove(tr("games.blackjack.table.lobby"))
         elif action == "leave" and (player or uid == self.host):
             if player:
                 self.players.remove(player)
@@ -109,7 +111,7 @@ class Table:
             self.phase = "closed"
         elif action == "timeout" or (action == "start" and uid == self.host):
             if len(self.players) < 2:
-                raise InvalidMove("Нужно минимум две ставки.")
+                raise InvalidMove(tr("games.blackjack.table.lobby_2"))
             if len(self.deck) <= 78:
                 self.deck = new_deck()
             self.phase = "play"
@@ -119,7 +121,7 @@ class Table:
                 p.hands = [[self.deck.pop(), self.deck.pop()]]
                 p.done = _score(p.hands[0]) == 21 or _score(self.dealer) == 21
         else:
-            raise InvalidMove("Действие недоступно. Стартует хозяин стола.")
+            raise InvalidMove(tr("games.blackjack.table.lobby_3"))
 
     def finish(self):
         dealer = BlackjackGame(0, dealer_hand=self.dealer, _deck=self.deck)

@@ -8,7 +8,7 @@ from app.bot.keyboards.inline import back_to_menu_kb
 from app.db.repositories import awards as repo
 from app.models.awards import Month
 from app.services.access import AccessPolicy
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.i18n import group_language, personal, tr
 from app.utils.helpers import accessible_message, now_kyiv, safe_edit_text
 
 from .service import AwardsService
@@ -34,7 +34,7 @@ async def can_preview(message: Message, bot: Bot, access: AccessPolicy) -> bool:
 async def cmd_preview(message: Message, bot: Bot, access: AccessPolicy):
     user = message.from_user
     if not user or not await can_preview(message, bot, access):
-        await message.answer("Вызови команду в группе от имени администратора, без анонимного режима.")
+        await message.answer(tr("awards.cmd_preview"))
         return
     now = now_kyiv()
     month = Month(now.year, now.month)
@@ -42,7 +42,7 @@ async def cmd_preview(message: Message, bot: Bot, access: AccessPolicy):
     try:
         await bot.send_message(user.id, render(month, awards, preview=True), parse_mode="HTML")
     except (TelegramForbiddenError, TelegramBadRequest):
-        await message.answer("Открой личный чат с ботом, нажми /start и повтори команду.")
+        await message.answer(tr("awards.cmd_preview_2"))
 
 
 async def last_results(chat_id: int) -> str:
@@ -53,15 +53,17 @@ async def last_results(chat_id: int) -> str:
 
 
 @router.message(Command("awards"))
+@group_language()
 async def cmd_awards(message: Message):
     await message.answer(await last_results(message.chat.id), parse_mode="HTML")
 
 
 @router.message(Command("awards_all"))
+@group_language()
 async def cmd_awards_all(message: Message):
     rows = await repo.get_all_awards(message.chat.id)
     if not rows:
-        await message.answer("🏆 Нет наград.")
+        await message.answer(tr("awards.cmd_awards_all"))
         return
     pages: list[str] = []
     for month in dict.fromkeys(Month(r["year"], r["month"]) for r in rows):
@@ -76,9 +78,10 @@ async def cmd_awards_all(message: Message):
 
 
 @router.callback_query(F.data == "stats:awards")
+@group_language()
 async def cb_stats_awards(callback: CallbackQuery):
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     await safe_edit_text(callback.message, await last_results(callback.message.chat.id),
                          reply_markup=back_to_menu_kb(), parse_mode="HTML")

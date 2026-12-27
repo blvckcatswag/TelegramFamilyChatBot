@@ -44,6 +44,19 @@ async def game(monkeypatch):
         await service.close()
 
 
+@pytest.mark.parametrize(("delay", "notice"), [(1, "обмежив оновлення"), (61, "Спробуй ще раз")])
+async def test_resume_retry_notice_uses_personal_locale(game, monkeypatch, delay, notice):
+    from app.i18n import languages
+
+    monkeypatch.setattr(handlers.sentry_sdk, "capture_exception", lambda *args, **kwargs: None)
+    game.open(KEY, 42)
+    token, _ = game.offer(KEY)
+    Message.edit_text.side_effect = [limited(delay), None]
+    with languages("uk", "ru"):
+        await handlers.manage_game(click(f"bj:resume:{token}"), game)
+    assert notice in CallbackQuery.answer.await_args_list[0].args[0]
+
+
 async def test_open_retries_edit_only(game):
     Message.edit_text.side_effect = [limited(), None]
     await handlers.cmd_blackjack(click("game:blackjack"), game)
@@ -108,3 +121,31 @@ async def test_stale_button_only_refreshes_unseen_hand(game, monkeypatch):
     assert game.sessions[KEY].game.player_hand == original
     assert not game.sessions[KEY].needs_refresh
     game.accounts.update_blackjack_balance.assert_not_awaited()
+
+
+async def test_repeat_hit_from_previous_card_shows_ace_without_drawing_jack(game):
+    from app.i18n import languages
+
+    game.open(KEY, 42)
+    game.shoes[KEY] = ["5♣"] * 80 + ["J♦", "A♠", "3♥", "5♦", "K♠", "K♠", "2♦"]
+
+    def hit():
+        keyboard = Message.edit_text.await_args.kwargs["reply_markup"]
+        return keyboard.inline_keyboard[0][0].callback_data
+
+    await handlers.play(click("bj:stake:100"), game)
+    await handlers.play(click(hit()), game)
+    old = hit()
+    await handlers.play(click(old), game)
+    deadline = game.sessions[KEY].deadline
+    with languages("uk", "ru"):
+        for stale in (old, "bj:hit", "bj:stand", "bj:double"):
+            await handlers.play(click(stale), game)
+            assert game.sessions[KEY].game.player_hand == ["2♦", "K♠", "3♥", "A♠"]
+            assert game.sessions[KEY].deadline == deadline
+            notice = CallbackQuery.answer.await_args.args[0]
+            assert "A♠" in notice and "16" in notice and "Кнопка застаріла" in notice
+            assert "A♠" in Message.edit_text.await_args.args[0]
+    game.accounts.update_blackjack_balance.assert_not_awaited()
+    await handlers.play(click(hit()), game)
+    game.accounts.update_blackjack_balance.assert_awaited_once_with(7, 7, -100, "loss")

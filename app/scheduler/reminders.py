@@ -1,3 +1,5 @@
+from app.db.repositories.locales import delivery_locale
+from app.i18n import tr
 import logging
 from datetime import datetime
 from html import escape
@@ -14,7 +16,11 @@ logger = logging.getLogger(__name__)
 
 async def deliver_reminder(bot: Bot, chat_id: int, reminder_id: int, text: str):
     try:
-        await bot.send_message(chat_id, f"🔔 <b>Напоминание!</b>\n\n{escape(text)}", parse_mode="HTML")
+        await bot.send_message(chat_id, tr(
+            "scheduler.reminders.deliver_reminder",
+            text=escape(text),
+            locale=await delivery_locale(chat_id),
+        ), parse_mode="HTML")
     except Exception as e:
         logger.error(f"Failed to deliver reminder {reminder_id}: {e}")
 

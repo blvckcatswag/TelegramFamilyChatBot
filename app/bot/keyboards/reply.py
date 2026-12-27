@@ -1,6 +1,14 @@
 from aiogram.types import KeyboardButton, Message, ReplyKeyboardMarkup, ReplyParameters
 
+from app.i18n import tr
+
 from . import labels
+
+
+def group_menu_hint(message: Message, text: str) -> str:
+    if message.chat.type in ("group", "supergroup"):
+        return f"{text}\n\n💡 {tr('menu.group_hint')}"
+    return text
 
 
 async def answer_menu(message: Message, text: str, *, reply_markup: ReplyKeyboardMarkup,
@@ -22,7 +30,7 @@ async def answer_menu(message: Message, text: str, *, reply_markup: ReplyKeyboar
 
 def _keyboard(placeholder: str, *rows: tuple[str, ...]) -> ReplyKeyboardMarkup:
     return ReplyKeyboardMarkup(
-        keyboard=[[KeyboardButton(text=text) for text in row] for row in rows],
+        keyboard=[[KeyboardButton(text=labels.display(text)) for text in row] for row in rows],
         resize_keyboard=True,
         one_time_keyboard=False,
         input_field_placeholder=placeholder,
@@ -31,7 +39,7 @@ def _keyboard(placeholder: str, *rows: tuple[str, ...]) -> ReplyKeyboardMarkup:
 
 def kb_start() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Выбери действие или напиши команду...",
+        tr("placeholder.kb_start"),
         (labels.MENU,),
         (labels.GAMES, labels.REMINDERS_MENU),
         (labels.WEATHER_MENU, labels.ELECTRICITY),
@@ -41,7 +49,7 @@ def kb_start() -> ReplyKeyboardMarkup:
 
 def kb_menu() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Выбери раздел...",
+        tr("placeholder.kb_menu"),
         (labels.GAMES, labels.REMINDERS_MENU),
         (labels.WEATHER_MENU, labels.ELECTRICITY),
         (labels.STATS_MENU, labels.SETTINGS),
@@ -53,7 +61,7 @@ def kb_menu() -> ReplyKeyboardMarkup:
 
 def kb_games() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Выбери игру...",
+        tr("placeholder.kb_games"),
         (labels.CACTUS, labels.CAT),
         (labels.DUEL, labels.ROULETTE),
         (labels.HOME, labels.BLACKJACK),
@@ -64,7 +72,7 @@ def kb_games() -> ReplyKeyboardMarkup:
 
 def kb_cat() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Что сделать с котом?",
+        tr("placeholder.kb_cat"),
         (labels.CAT_FEED,),
         (labels.CAT_PET, labels.CAT_PLAY),
         (labels.BACK_TO_GAMES,),
@@ -72,9 +80,9 @@ def kb_cat() -> ReplyKeyboardMarkup:
 
 
 def kb_home() -> ReplyKeyboardMarkup:
-    actions = list(labels.HOME_BY_LABEL)
+    actions = list(labels.HOME_LABELS)
     return _keyboard(
-        "Что убрать?",
+        tr("placeholder.kb_home"),
         *(tuple(actions[i:i + 2]) for i in range(0, len(actions), 2)),
         (labels.BACK_TO_GAMES,),
     )
@@ -82,7 +90,7 @@ def kb_home() -> ReplyKeyboardMarkup:
 
 def kb_reminders() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Управление напоминаниями...",
+        tr("placeholder.kb_reminders"),
         (labels.CREATE_REMINDER,),
         (labels.MY_REMINDERS,),
         (labels.BACK_TO_MENU,),
@@ -91,7 +99,7 @@ def kb_reminders() -> ReplyKeyboardMarkup:
 
 def kb_weather() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Управление погодой...",
+        tr("placeholder.kb_weather"),
         (labels.WEATHER_NOW,),
         (labels.ADD_CITY, labels.DEL_CITY),
         (labels.BACK_TO_MENU,),
@@ -100,7 +108,7 @@ def kb_weather() -> ReplyKeyboardMarkup:
 
 def kb_stats() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Выбери статистику...",
+        tr("placeholder.kb_stats"),
         (labels.MY_PROFILE,),
         (labels.LEADERBOARD,),
         (labels.MY_AWARDS,),
@@ -110,7 +118,7 @@ def kb_stats() -> ReplyKeyboardMarkup:
 
 def kb_help() -> ReplyKeyboardMarkup:
     return _keyboard(
-        "Выбери раздел справки...",
+        tr("placeholder.kb_help"),
         (labels.FULL_HELP,),
         (labels.GAMES_HELP,),
         (labels.COMMANDS_HELP,),

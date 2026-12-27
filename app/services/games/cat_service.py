@@ -1,3 +1,5 @@
+from app.i18n import game
+from app.i18n import tr
 import random
 
 from app.db.repositories import cactus as cactus_repo
@@ -17,15 +19,15 @@ from app.texts.cat import (
 def _affinity_bar(affinity: int) -> str:
     """Visual bar for affinity level."""
     if affinity >= 80:
-        label = "обожает тебя"
+        label = tr("games.cat_service.affinity_bar")
     elif affinity >= 55:
-        label = "доверяет тебе"
+        label = tr("games.cat_service.affinity_bar_2")
     elif affinity >= 30:
-        label = "привыкает"
+        label = tr("games.cat_service.affinity_bar_3")
     elif affinity >= 19:
-        label = "настороженно смотрит"
+        label = tr("games.cat_service.affinity_bar_4")
     else:
-        label = "шипит и прячется"
+        label = tr("games.cat_service.affinity_bar_5")
     return f"{progress_bar(affinity)} ({label})"
 
 
@@ -37,7 +39,7 @@ async def _check_games_enabled(chat_id: int) -> bool:
 async def play_cat(chat_id: int, user_id: int, action: str) -> str:
     """Compute cat action result, update DB, return text to display."""
     if not await _check_games_enabled(chat_id):
-        return GAMES_DISABLED
+        return game(GAMES_DISABLED)
 
     cat = await cat_repo.get_cat(chat_id, user_id)
     today = today_str()
@@ -53,7 +55,7 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
     }[action]
 
     if last_action == today:
-        return {"feed": CAT_FEED_COOLDOWN, "pet": CAT_PET_COOLDOWN, "play": CAT_PLAY_COOLDOWN}[action]
+        return game({"feed": CAT_FEED_COOLDOWN, "pet": CAT_PET_COOLDOWN, "play": CAT_PLAY_COOLDOWN}[action])
 
     if cat.last_play_date != today:
         actions_today = 0
@@ -71,7 +73,7 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
                               affinity=new_affinity, action_field=cooldown_field,
                               actions_today=actions_today)
         await home_repo.update_home_order(chat_id, -10)
-        return CAT_EASTER_EGG
+        return game(CAT_EASTER_EGG)
 
     # Low affinity negative events (<19%)
     if affinity < 19 and random.random() < 0.35:
@@ -86,8 +88,13 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
         await cat_repo.update_cat(chat_id, user_id, new_mood, today,
                               affinity=affinity, action_field=cooldown_field,
                               actions_today=actions_today)
-        text = f"{event}\n🏠 Порядок: -{delta} ({progress_bar(new_order)})"
-        text += f"\n❤️ Привязанность: {_affinity_bar(affinity)}"
+        text = tr(
+            "games.cat_service.play_cat_2",
+            event=game(event),
+            delta=delta,
+            order_bar=progress_bar(new_order),
+        )
+        text += tr("games.cat_service.play_cat_3", affinity_bar=_affinity_bar(affinity))
         return text
 
     text, mood_delta, new_affinity, damage = _normal_action(action, affinity)
@@ -97,9 +104,9 @@ async def play_cat(chat_id: int, user_id: int, action: str) -> str:
     )
     if damage:
         new_order = await home_repo.update_home_order(chat_id, -damage)
-        text += f"\n🏠 Порядок: -{damage} ({progress_bar(new_order)})"
+        text += tr("games.cat_service.play_cat_4", damage=damage, order_bar=progress_bar(new_order))
     if actions_today >= 3:
-        text += f"\n❤️ Привязанность: {_affinity_bar(new_affinity)}"
+        text += tr("games.cat_service.play_cat_5", affinity_bar=_affinity_bar(new_affinity))
     return text
 
 
@@ -111,7 +118,7 @@ def _normal_action(action: str, affinity: int) -> tuple[str, int, int, int]:
     roll = random.random()
     if roll < positive_chance:
         phrases = {"feed": CAT_FEED_DONE, "pet": CAT_PET_DONE, "play": CAT_PLAY_DONE}[action]
-        return f"🐈 {random.choice(phrases)}\n😺 +2 настроения", 2, new_affinity, 0
+        return tr("games.cat_service.normal_action", phrase=game(random.choice(phrases))), 2, new_affinity, 0
     if roll < positive_chance + cfg.CAT_NEUTRAL_CHANCE:
-        return random.choice(CAT_NEUTRAL), 0, new_affinity, 0
-    return random.choice(CAT_NEGATIVE), -1, min(100, affinity + 1), random.randint(1, 3)
+        return game(random.choice(CAT_NEUTRAL)), 0, new_affinity, 0
+    return game(random.choice(CAT_NEGATIVE)), -1, min(100, affinity + 1), random.randint(1, 3)

@@ -1,3 +1,5 @@
+from app.i18n import game
+from app.i18n import group_language
 import logging
 import random
 from aiogram import Router, F
@@ -6,7 +8,7 @@ from aiogram.types import (
     CallbackQuery, InlineKeyboardMarkup, InlineKeyboardButton, Message,
 )
 
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.i18n import personal, tr
 from app.db.repositories import home as home_repo
 from app.db.repositories import settings as settings_repo
 from app.utils.helpers import accessible_message, today_str, progress_bar, safe_edit_text
@@ -30,17 +32,18 @@ def _home_inline_kb(done_today: set[str]) -> InlineKeyboardMarkup:
         for key, (emoji, label) in items[i:i + 2]:
             if key in done_today:
                 row.append(InlineKeyboardButton(
-                    text=f"✅ {label}", callback_data=f"home:done:{key}",
+                    text=f"✅ {game(label)}", callback_data=f"home:done:{key}",
                 ))
             else:
                 row.append(InlineKeyboardButton(
-                    text=f"{emoji} {label}", callback_data=f"home:{key}",
+                    text=f"{emoji} {game(label)}", callback_data=f"home:{key}",
                 ))
         rows.append(row)
-    rows.append([InlineKeyboardButton(text="◀️ Назад", callback_data="menu:games")])
+    rows.append([InlineKeyboardButton(text=tr("games.home.home_inline_kb"), callback_data="menu:games")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
+@group_language()
 async def _do_home_action(message: Message, action: str) -> None:
     if message.from_user is None:
         return
@@ -66,26 +69,32 @@ async def _send_or_edit(chat_id: int, message: Message, text: str) -> None:
 # ── Inline games menu path ─────────────────────────────────────────────
 
 @router.callback_query(F.data == "game:home")
+@group_language()
 async def cb_home(callback: CallbackQuery):
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     chat_id = callback.message.chat.id
     user_id = callback.from_user.id
 
     s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
-        await callback.answer(GAMES_DISABLED, show_alert=True)
+        await callback.answer(game(GAMES_DISABLED, locale=personal.get()), show_alert=True)
         return
 
     order = await home_repo.get_home_order(chat_id)
     if order >= 100:
-        phrase = random.choice(HOME_ORDER_FULL_PHRASES)
+        phrase = game(random.choice(HOME_ORDER_FULL_PHRASES))
         await safe_edit_text(
             callback.message,
-            f"🏆 <b>Порядок дома</b>\n\n{progress_bar(order)}{HOME_ORDER_MAX_COMMENT}\n\n{phrase}",
+            tr(
+                "games.home.cb_home",
+                order_bar=progress_bar(order),
+                comment=game(HOME_ORDER_MAX_COMMENT),
+                phrase=phrase,
+            ),
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="◀️ Назад", callback_data="menu:games")]
+                [InlineKeyboardButton(text=tr("games.home.home_inline_kb"), callback_data="menu:games")]
             ]),
             parse_mode="HTML",
         )
@@ -99,10 +108,11 @@ async def cb_home(callback: CallbackQuery):
 
 
 @router.callback_query(F.data.startswith("home:"))
+@group_language()
 async def cb_home_action(callback: CallbackQuery):
     # A shared button may be marked done for a different player or day.
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     action = callback.data[5:].removeprefix("done:")
     if action not in HOME_ACTIONS:
@@ -120,6 +130,7 @@ async def cb_home_action(callback: CallbackQuery):
 
 
 @router.message(Command("home"))
+@group_language()
 async def cmd_home(message: Message):
     if message.from_user is None:
         return
@@ -128,7 +139,7 @@ async def cmd_home(message: Message):
 
     s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
-        await message.answer(GAMES_DISABLED)
+        await message.answer(game(GAMES_DISABLED))
         return
 
     order = await home_repo.get_home_order(chat_id)
