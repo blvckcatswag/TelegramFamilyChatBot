@@ -16,6 +16,7 @@ from uuid import uuid4
 from app.models.games import BlackjackProfile, MissingSoloReservation
 
 from .engine import BlackjackGame, Result, SplitHands, valid_stake
+from .receipt import solo_round
 
 Key = tuple[int, int]  # chat, player
 TimeoutHandler = Callable[[int, int], Awaitable[None]]
@@ -152,10 +153,12 @@ class BlackjackService:
         expires = int((time.time() + self.timeout) * 1000)
         balance = None
         if self.escrow:
+            delta = sum(game.split.deltas)
             balance = await self.escrow.save_split(
                 *key, previous, game.reserved, game.revision, message_id=mid, deadline=expires,
                 state=json.dumps(asdict(game)) if not game.split.done else "",
-                outcomes=game.split.outcomes, delta=sum(game.split.deltas),
+                outcomes=game.split.outcomes, delta=delta,
+                history=solo_round(game, delta) if game.split.done else None,
             )
         # Запись могла занять часть хода. После рестарта действует тот же срок.
         session.deadline = self._local_deadline(expires)
@@ -308,9 +311,9 @@ class BlackjackService:
                     raise InvalidMove(tr("games.blackjack.service.move_5"))
                 if action == "split" and not game.can_split(balance):
                     raise InvalidMove(tr("games.blackjack.split.unavailable"))
-                result = game.play("stand" if expiring else action, balance)
+                result = game.play("timeout" if expiring else action, balance)
                 if expiring and result is None:
-                    result = game.play("stand", balance)
+                    result = game.play("timeout", balance)
             game.revision = uuid4().hex[:16]
             if game.split:
                 previous = session.game.revision if session.game and session.game.split else None
@@ -319,8 +322,10 @@ class BlackjackService:
                     balance = settled
             if result is not None:
                 if self.escrow and not game.split:
+                    delta = game.payout(result)
                     balance = await self.escrow.settle_solo(
-                        *key, game.stake, game.doubled, action == "stake", game.payout(result), result.outcome
+                        *key, game.stake, game.doubled, action == "stake", delta, result.outcome,
+                        solo_round(game, delta),
                     )
                 elif not self.escrow:
                     balance = await self.accounts.update_blackjack_balance(

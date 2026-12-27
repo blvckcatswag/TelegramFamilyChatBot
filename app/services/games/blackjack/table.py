@@ -18,11 +18,10 @@ class Seat:
     delta: int = 0
     outcome: str = ""
     split: SplitHands | None = None
+    moves: list[str] | None = None
 
     def play(self, action: str, deck: list[str]) -> None:
-        if action == "timeout":
-            action = "stand"
-        if action not in ("split", "hit", "stand", "double"):
+        if action not in ("split", "hit", "stand", "double", "timeout"):
             raise InvalidMove(tr("games.blackjack.table.move_4"))
         if self.split or action == "split":
             try:
@@ -43,6 +42,8 @@ class Seat:
                 raise InvalidMove(tr("games.blackjack.table.move_5"))
             self.doubled = True
             self.stake *= 2
+        if self.moves is not None:
+            self.moves.append(action)
         if action in ("hit", "double"):
             self.hands[0].append(deck.pop())
         self.done = action != "hit" or _score(self.hands[0]) >= 21
@@ -139,6 +140,7 @@ class Table:
             self.rounds += 1
             self.dealer = [self.deck.pop(), self.deck.pop()]
             for p in self.players:
+                p.moves = []
                 p.hands = [[self.deck.pop(), self.deck.pop()]]
                 p.done = _score(p.hands[0]) == 21 or _score(self.dealer) == 21
         else:

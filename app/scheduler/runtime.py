@@ -3,6 +3,7 @@ from aiogram import Bot
 from apscheduler.jobstores.sqlalchemy import SQLAlchemyJobStore
 from apscheduler.schedulers.asyncio import AsyncIOScheduler
 
+from app.db.repositories import blackjack_history
 from app.services.games.roulette.service import RouletteService
 from app.services.power_report import POLL_MINUTES
 from app.utils.helpers import KYIV_TZ, now_kyiv
@@ -51,6 +52,9 @@ def setup_cron_jobs(s: AsyncIOScheduler, weather_time: str):
     s.add_job(jobs.monthly_awards_job, "cron", hour=9, minute=0, next_run_time=now_kyiv(),
               id="monthly_awards", replace_existing=True, misfire_grace_time=None,
               coalesce=True, max_instances=1)
+
+    s.add_job(blackjack_history.cleanup, "cron", hour=4, minute=10, id="blackjack_history_cleanup",
+              replace_existing=True, misfire_grace_time=None, coalesce=True)
 
     # Cleanup old MessageAuthor records (older than 30 days) — every 1st of month at 03:00 Kyiv
     s.add_job(jobs.cleanup_message_authors, "cron", day=1, hour=3, minute=0,

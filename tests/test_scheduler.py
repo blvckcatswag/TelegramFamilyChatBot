@@ -62,7 +62,7 @@ async def test_restart_reconciles_saved_timers_before_polling(tmp_path, monkeypa
         timeout.assert_awaited_once_with(-4)
         assert {j.id for j in scheduler.get_jobs()} == {
             "electricity_refresh", "weather_broadcast", "birthday_check", "monthly_awards",
-            "cleanup_message_authors", "cat_affinity_decay", "weekly_stats",
+            "blackjack_history_cleanup", "cleanup_message_authors", "cat_affinity_decay", "weekly_stats",
             "home_decay", "home_weekly_reset", "reminder_8", "roulette_collect_-3",
         }
         assert scheduler.get_job("reminder_8").func is jobs.deliver_reminder

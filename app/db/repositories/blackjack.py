@@ -2,8 +2,10 @@ from datetime import datetime, timedelta
 from typing import Literal
 
 from app.db import database
+from app.db.repositories import blackjack_history
 from app.db.repositories.activity import add_points
 from app.db.repositories._rows import record, records
+from app.models.blackjack_history import Round
 from app.models.games import BlackjackProfile, InsufficientFunds, MissingSoloReservation
 from app.models.rankings import BlackjackRank, Lender
 from app.utils.helpers import KYIV_TZ, now_kyiv
@@ -43,7 +45,7 @@ async def solo_balance(chat_id: int, user_id: int, stake: int) -> int:
     return balance
 
 
-async def settle_solo(chat_id, user_id, stake, doubled, first_move, delta, outcome):
+async def settle_solo(chat_id, user_id, stake, doubled, first_move, delta, outcome, history: Round | None = None):
     db = await database.get_db()
     async with db.transaction() as conn:
         held = 0 if first_move else await release_solo(conn, chat_id, user_id)
@@ -53,7 +55,7 @@ async def settle_solo(chat_id, user_id, stake, doubled, first_move, delta, outco
             if not await hold(conn, chat_id, user_id, stake):
                 raise InsufficientFunds
             held += stake
-        return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcome, held)
+        return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcome, held, history)
 
 
 async def hold(conn, chat_id, user_id, amount):
@@ -111,7 +113,7 @@ async def active_splits():
 
 
 async def save_split(chat_id, user_id, previous, held, revision, *, message_id, deadline, state,
-                     outcomes=(), delta=0):
+                     outcomes=(), delta=0, history: Round | None = None):
     """Проверяем предыдущий ход и резервируем прирост до расчёта обеих рук."""
     db = await database.get_db()
     async with db.transaction() as conn:
@@ -130,7 +132,7 @@ async def save_split(chat_id, user_id, previous, held, revision, *, message_id, 
             raise InsufficientFunds
         if outcomes:
             await release_solo(conn, chat_id, user_id)
-            return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcomes, held)
+            return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcomes, held, history)
         await conn.execute(
             "UPDATE BlackjackSolo SET stake=$1 WHERE chat_id=$2 AND user_id=$3", held, chat_id, user_id,
         )
@@ -143,7 +145,7 @@ async def save_split(chat_id, user_id, previous, held, revision, *, message_id, 
         )
 
 
-async def settle(conn, postgres, chat_id, user_id, delta, outcome, held):
+async def settle(conn, postgres, chat_id, user_id, delta, outcome, held, history: Round | None = None):
     outcomes = (outcome,) if isinstance(outcome, str) else outcome
     query = "SELECT balance FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"
     before = await conn.fetchval(query + (" FOR UPDATE" if postgres else ""), chat_id, user_id)
@@ -162,6 +164,8 @@ async def settle(conn, postgres, chat_id, user_id, delta, outcome, held):
     )
     day = now_kyiv().date().isoformat()
     await add_points(conn, chat_id, user_id, day, "blackjack_profit", balance - before - held)
+    if history is not None:
+        await blackjack_history.record(conn, chat_id, user_id, history, balance, delta)
     if "win" in outcomes:
         await add_points(conn, chat_id, user_id, day, "blackjack_wins", outcomes.count("win"))
     return balance

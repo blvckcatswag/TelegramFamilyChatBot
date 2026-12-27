@@ -278,6 +278,17 @@ async def init_db(url: str | None = None) -> None:
     ):
         await _db.execute("ALTER TABLE ElectricityPlan ADD COLUMN revision_ns BIGINT NOT NULL DEFAULT 0")
 
+    history_id = "BIGSERIAL PRIMARY KEY" if _db.is_postgres else "INTEGER PRIMARY KEY AUTOINCREMENT"
+    await _db.execute_script(f"""
+    CREATE TABLE IF NOT EXISTS BlackjackHistory (
+        id {history_id},
+        chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL,
+        finished_at BIGINT NOT NULL, payload TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS blackjack_history_owner ON BlackjackHistory(chat_id,user_id,id);
+    CREATE INDEX IF NOT EXISTS blackjack_history_time ON BlackjackHistory(finished_at);
+    """)
+
     await _db.execute_script("""
     CREATE TABLE IF NOT EXISTS BlackjackTable (
         chat_id BIGINT PRIMARY KEY, state TEXT NOT NULL, deadline BIGINT NOT NULL, dirty INTEGER NOT NULL
