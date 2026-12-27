@@ -59,6 +59,7 @@ def _stake_kb(profile: BlackjackProfile, menu_id: str) -> InlineKeyboardMarkup:
          InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb_2"), callback_data="bj:table")],
         [InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb_3"), callback_data="bj:rules"),
          InlineKeyboardButton(text=tr("games.blackjack.views.stake_kb_4"), callback_data="bj:stats")],
+        [InlineKeyboardButton(text=tr("history.button"), callback_data="bj:history")],
     ])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
@@ -97,12 +98,14 @@ def _action_kb(can_double: bool, revision: str, *, can_split: bool = False) -> I
 def _play_again_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=tr("games.blackjack.views.play_again_kb"), callback_data="game:blackjack"),
+        InlineKeyboardButton(text=tr("history.button"), callback_data="bj:history"),
     ]])
 
 
 def _borrow_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
         InlineKeyboardButton(text=tr("games.blackjack.views.borrow_kb"), callback_data="bj:borrow"),
+        InlineKeyboardButton(text=tr("history.button"), callback_data="bj:history"),
     ]])
 
 

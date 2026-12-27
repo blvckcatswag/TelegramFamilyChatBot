@@ -3,6 +3,7 @@ import json
 from app.db import database
 from app.db.repositories._rows import optional_record, record, records
 from app.db.repositories.blackjack import hold, refund_reservation
+from app.db.repositories.blackjack_history import merge_chats as merge_history
 from app.db.repositories.electricity import merge_chats as merge_electricity
 from app.models.identity import Chat, ChatCount, ChatSummary
 
@@ -115,6 +116,7 @@ async def _migrate_chat(db, postgres, old_chat_id, new_chat_id):
 
     await _resolve_tables(db, old_chat_id, new_chat_id)
     await _merge_scores(db, old_chat_id, new_chat_id)
+    await merge_history(db, old_chat_id, new_chat_id)
     await _merge_users(db, old_chat_id, new_chat_id)
     await merge_electricity(db, old_chat_id, new_chat_id)
 

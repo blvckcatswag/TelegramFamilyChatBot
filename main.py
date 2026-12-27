@@ -141,6 +141,7 @@ def bot_commands() -> list[BotCommand]:
         BotCommand(command="duel", description=tr("main.bot_commands_9")),
         BotCommand(command="roulette", description=tr("main.bot_commands_10")),
         BotCommand(command="blackjack", description=tr("main.bot_commands_11")),
+        BotCommand(command="history", description=tr("history.button")),
         BotCommand(command="weekly", description=tr("main.bot_commands_12")),
         BotCommand(command="balance", description=tr("main.bot_commands_13")),
         BotCommand(command="top_blackjack", description=tr("main.bot_commands_14")),

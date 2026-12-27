@@ -4,8 +4,10 @@ import time
 from dataclasses import asdict
 
 from app.db import database
+from app.db.repositories import blackjack_history
 from app.db.repositories.blackjack import hold, settle
 from .engine import SplitHands
+from .receipt import table_round
 from .service import InvalidMove
 from .table import Seat, Table
 
@@ -24,7 +26,11 @@ def snapshot(table):
     # Сравнение state в displayed должно работать и для старых карточек без поля split.
     data = asdict(table)
     for player in data["players"]:
+        if player["moves"] is None:
+            del player["moves"]
         if player["split"]:
+            if player["split"]["moves"] is None:
+                del player["split"]["moves"]
             del player["split"]["hands"]
         else:
             del player["split"]
@@ -77,6 +83,7 @@ async def change(chat, mid, version, action, uid=0, name="", stake=0, *, replace
 async def apply_changes(conn, postgres, chat, old, table):
     before = {p.uid: p.stake for p in old.players} if old.phase in ("lobby", "play") else {}
     after = {p.uid: p for p in table.players} if table.phase != "closed" else {}
+    round_id = None
     for uid in sorted(before.keys() | after.keys()):
         player = after.get(uid)
         amount = (player.stake if player else 0) - before.get(uid, 0)
@@ -90,7 +97,14 @@ async def apply_changes(conn, postgres, chat, old, table):
                 raise InvalidMove(tr("games.blackjack.table_store.insufficient"))
         if table.phase == "result" and player:
             outcomes = player.split.outcomes if player.split else player.outcome
-            await settle(conn, postgres, chat, uid, player.delta, outcomes, player.stake)
+            balance = await settle(conn, postgres, chat, uid, player.delta, outcomes, player.stake)
+            data = table_round(table, player)
+            # Номер первой записи общий для стола. Навигация использует личный id.
+            if round_id is not None:
+                data["round_id"] = round_id
+            entry_id = await blackjack_history.record(conn, chat, uid, data, balance, player.delta)
+            if round_id is None:
+                round_id = entry_id
             table.wins[str(uid)] = await conn.fetchval(
                 "SELECT wins FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2", chat, uid
             )

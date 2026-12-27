@@ -42,12 +42,13 @@ class SplitHands:
     stakes: list[int]
     active: int = 0
     deltas: list[int] = field(default_factory=list)
+    moves: list[list[str]] | None = None
 
     @classmethod
     def deal(cls, cards: list[str], stake: int, deck: list[str]) -> "SplitHands":
         if not is_pair(cards):
             raise ValueError("Expected a pair of equal values")
-        pair = cls([[card, deck.pop()] for card in cards], [stake, stake])
+        pair = cls([[card, deck.pop()] for card in cards], [stake, stake], moves=[[], []])
         if _card_value(cards[0]) == 11:
             pair.active = 2
         pair._skip_complete()
@@ -66,13 +67,15 @@ class SplitHands:
         return not self.done and len(self.hands[self.active]) == 2
 
     def move(self, action: str, deck: list[str]) -> None:
-        if self.done or action not in ("hit", "stand", "double"):
+        if self.done or action not in ("hit", "stand", "double", "timeout"):
             raise ValueError("Invalid split action")
         if action == "double":
             if not self.can_double:
                 raise ValueError("Cannot double this hand")
             self.stakes[self.active] *= 2
-        if action != "stand":
+        if self.moves is not None:
+            self.moves[self.active].append(action)
+        if action not in ("stand", "timeout"):
             self.hands[self.active].append(deck.pop())
         if action != "hit":
             self.active += 1
@@ -101,6 +104,7 @@ class BlackjackGame:
     _deck: list[str] = field(default_factory=new_deck)
     split: SplitHands | None = None
     revision: str = ""
+    moves: list[str] | None = None
 
     @property
     def reserved(self) -> int:
@@ -113,6 +117,7 @@ class BlackjackGame:
         return self._deck.pop()
 
     def deal(self):
+        self.moves = []
         self.player_hand = [self._draw(), self._draw()]
         self.dealer_hand = [self._draw(), self._draw()]
 
@@ -156,6 +161,8 @@ class BlackjackGame:
         elif action not in ("hit", "stand"):
             raise ValueError("Unknown action")
 
+        if self.moves is not None:
+            self.moves.append(action)
         if action != "stand":
             self.hit()
             if _score(self.player_hand) > 21:

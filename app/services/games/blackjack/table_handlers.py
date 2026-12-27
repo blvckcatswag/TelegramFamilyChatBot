@@ -111,6 +111,7 @@ def render(table):
     if rows:
         rows.append([Button(text=tr("games.blackjack.table_handlers.render_21"), callback_data="bj:rules"),
                      Button(text=tr("games.blackjack.table_handlers.render_22"), callback_data="bj:stats")])
+        rows.append([Button(text=tr("history.button"), callback_data="bj:history")])
         if table.phase == "lobby":
             rows.append([Button(text=tr("games.blackjack.table_handlers.render_23"), callback_data="bj:custom")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)

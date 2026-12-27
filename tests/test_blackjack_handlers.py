@@ -1,4 +1,4 @@
-from unittest.mock import AsyncMock
+from unittest.mock import ANY, AsyncMock
 
 import pytest
 from aiogram.types import CallbackQuery, Chat, Message, User
@@ -119,7 +119,7 @@ async def test_natural_rejected_after_balance_change(monkeypatch):
     monkeypatch.setattr("app.services.games.blackjack.engine.random.shuffle", natural)
     try:
         await router.propagate_event("callback_query", click("bj:stake:100"), blackjack=service)
-        store.settle_solo.assert_awaited_once_with(-1, 7, 100, False, True, 150, "win")
+        store.settle_solo.assert_awaited_once_with(-1, 7, 100, False, True, 150, "win", ANY)
         answer.assert_awaited_once_with("Баланс изменился, попробуй снова.", show_alert=True)
         assert service.sessions[(-1, 7)].game is None
     finally:
