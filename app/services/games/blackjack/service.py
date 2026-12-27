@@ -1,17 +1,21 @@
 """Own active rounds and their timeouts for one dispatcher."""
 from app.i18n import tr
 import asyncio
+import json
 import logging
-from math import ceil
-from uuid import uuid4
+import time
+from asyncio import sleep
 from collections.abc import Awaitable, Callable
 from contextlib import contextmanager
 from copy import deepcopy
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
+from math import ceil
 from typing import Protocol
+from uuid import uuid4
 
 from app.models.games import BlackjackProfile, MissingSoloReservation
-from .engine import BlackjackGame, Result, valid_stake
+
+from .engine import BlackjackGame, Result, SplitHands, valid_stake
 
 Key = tuple[int, int]  # chat, player
 TimeoutHandler = Callable[[int, int], Awaitable[None]]
@@ -39,7 +43,8 @@ class Session:
 
 
 class BlackjackService:
-    def __init__(self, accounts: AccountStore, on_timeout: TimeoutHandler, timeout: float = 180, *, escrow=None):
+    def __init__(self, accounts: AccountStore, on_timeout: TimeoutHandler, timeout: float = 180, *, escrow=None, on_split_timeout=None):
+        self.on_split_timeout = on_split_timeout
         self.escrow = escrow
         self.shoes: dict[Key, list[str]] = {}
         self.accounts = accounts
@@ -120,9 +125,46 @@ class BlackjackService:
 
     def _arm(self, key: Key, session: Session, *, renew: bool = True):
         if renew:
-            session.deadline = asyncio.get_running_loop().time() + self.timeout
+            if not (session.game and session.game.split):
+                session.deadline = asyncio.get_running_loop().time() + self.timeout
             session.token = uuid4().hex
         session.timer = asyncio.create_task(self._expire(key, session))
+
+    @staticmethod
+    def _local_deadline(expires_ms: int) -> float:
+        remaining = expires_ms / 1000 - time.time()
+        return asyncio.get_running_loop().time() + remaining
+
+    async def restore_splits(self):
+        for row in await self.escrow.active_splits():
+            key = row["chat_id"], row["user_id"]
+            data = json.loads(row["state"])
+            data["split"] = SplitHands(**data["split"])
+            game = BlackjackGame(**data)
+            session = Session(row["message_id"], game, deadline=self._local_deadline(row["deadline"]))
+            self.sessions[key] = session
+            self._arm(key, session)
+
+    async def _save_split(
+        self, key: Key, session: Session, game: BlackjackGame, mid: int, previous: str | None,
+    ):
+        assert game.split
+        expires = int((time.time() + self.timeout) * 1000)
+        balance = None
+        if self.escrow:
+            balance = await self.escrow.save_split(
+                *key, previous, game.reserved, game.revision, message_id=mid, deadline=expires,
+                state=json.dumps(asdict(game)) if not game.split.done else "",
+                outcomes=game.split.outcomes, delta=sum(game.split.deltas),
+            )
+        # Запись могла занять часть хода. После рестарта действует тот же срок.
+        session.deadline = self._local_deadline(expires)
+        return balance
+
+    @staticmethod
+    def _check_deadline(session: Session) -> None:
+        if session.game and session.game.split and session.deadline <= asyncio.get_running_loop().time():
+            raise InvalidMove(tr("games.blackjack.split.expired"))
 
     def _available(self, key: Key, token: str | None = None) -> Session:
         session = self.sessions.get(key)
@@ -130,6 +172,7 @@ class BlackjackService:
             raise InvalidMove(tr("games.blackjack.service.available"))
         if session.busy:
             raise InvalidMove(tr("games.blackjack.service.available_2"))
+        self._check_deadline(session)
         return session
 
     def offer(self, key: Key) -> tuple[str, int]:
@@ -143,7 +186,11 @@ class BlackjackService:
             session.timer.cancel()
         mid = None
         try:
-            mid = await display(session)
+            target = await display(session)
+            if target is not None and session.game and session.game.split:
+                game = session.game
+                await self._save_split(key, session, game, target, game.revision)
+            mid = target
         except MissingSoloReservation as error:
             if self.sessions.get(key) is session:
                 del self.sessions[key]
@@ -160,6 +207,8 @@ class BlackjackService:
 
     async def cancel(self, key: Key, token: str | None = None) -> int:
         session = self._available(key, token)
+        if session.game and session.game.split:
+            raise InvalidMove(tr("games.blackjack.split.cancel"))
         session.busy = True
         if session.timer and session.timer is not asyncio.current_task():
             session.timer.cancel()
@@ -175,14 +224,24 @@ class BlackjackService:
         return amount
 
     async def _expire(self, key: Key, session: Session):
-        await asyncio.sleep(max(0, session.deadline - asyncio.get_running_loop().time()))
-        if self.sessions.get(key) is session:
+        await sleep(max(0, session.deadline - asyncio.get_running_loop().time()))
+        while self.sessions.get(key) is session:
             try:
+                if session.game and session.game.split:
+                    state = await self.move(key, session.message_id, "expire", revision=session.game.revision)
+                    if self.on_split_timeout:
+                        await self.on_split_timeout(key[0], session.message_id, *state)
+                    return
                 await self.cancel(key)
             except Exception:
-                logging.getLogger(__name__).exception("Не удалось вернуть ставку по таймеру")
-                return
+                logging.getLogger(__name__).exception("Не удалось завершить игру по таймеру")
+                if self.sessions.get(key) is not session or not session.game or not session.game.split:
+                    return
+                # Повторяем расчёт без переноса срока, в который игрок мог сделать ход.
+                await sleep(10)
+                continue
             await self.on_timeout(key[0], session.message_id)
+            return
 
     async def close(self):
         timers = [s.timer for s in self.sessions.values() if s.timer]
@@ -203,29 +262,35 @@ class BlackjackService:
         return state, refresh_only
 
     async def move(
-        self, key: Key, message_id: int, action: str, stake: int = 0, *, refresh_only: bool = False,
+        self, key: Key, message_id: int, action: str, stake: int = 0, *,
+        revision: str | None = None, refresh_only: bool = False,
     ) -> tuple[BlackjackGame, Result | None, int]:
         session = self.sessions.get(key)
         if not session or session.message_id != message_id:
             raise InvalidMove(tr("games.blackjack.service.move"))
         if session.busy:
             raise InvalidMove(tr("games.blackjack.service.available_2"))
-        refresh_only = refresh_only or session.needs_refresh
-        if not refresh_only:
+        expiring = action == "expire" and session.timer is asyncio.current_task()
+        if not expiring:
+            self._check_deadline(session)
+            if session.game and revision is not None and revision != session.game.revision:
+                raise InvalidMove(tr("games.blackjack.service.available"))
+        refresh_only = (refresh_only or session.needs_refresh) and not expiring
+        if not refresh_only and not expiring:
             if action == "stake":
                 if session.game or not valid_stake(stake):
                     raise InvalidMove(tr("games.blackjack.service.move_2"))
-            elif not session.game or action not in ("hit", "stand", "double"):
+            elif not session.game or action not in ("hit", "stand", "double", "split"):
                 raise InvalidMove(tr("games.blackjack.service.move_3"))
 
         session.busy = True
-        if session.timer:
+        if session.timer and not expiring:
             session.timer.cancel()
         try:
             # Commit the new hand only after the account operation succeeds.
             game = deepcopy(session.game) if session.game else BlackjackGame(stake)
             if session.game and self.escrow:
-                balance = await self.escrow.solo_balance(*key, game.stake)
+                balance = await self.escrow.solo_balance(*key, game.reserved)
             else:
                 balance = (await self.accounts.get_blackjack_profile(*key))["balance"]
             if refresh_only:
@@ -241,22 +306,30 @@ class BlackjackService:
             else:
                 if action == "double" and not game.can_double(balance):
                     raise InvalidMove(tr("games.blackjack.service.move_5"))
-                result = game.play(action, balance)
+                if action == "split" and not game.can_split(balance):
+                    raise InvalidMove(tr("games.blackjack.split.unavailable"))
+                result = game.play("stand" if expiring else action, balance)
+                if expiring and result is None:
+                    result = game.play("stand", balance)
+            game.revision = uuid4().hex[:16]
+            if game.split:
+                previous = session.game.revision if session.game and session.game.split else None
+                settled = await self._save_split(key, session, game, message_id, previous)
+                if settled is not None:
+                    balance = settled
             if result is not None:
-                if self.escrow:
+                if self.escrow and not game.split:
                     balance = await self.escrow.settle_solo(
                         *key, game.stake, game.doubled, action == "stake", game.payout(result), result.outcome
                     )
-                else:
+                elif not self.escrow:
                     balance = await self.accounts.update_blackjack_balance(
                         *key, game.payout(result), result.outcome
                     )
                 del self.sessions[key]
             else:
-                if not session.game and self.escrow:
-                    if not await self.escrow.reserve_solo(*key, stake):
-                        raise InvalidMove(tr("games.blackjack.service.move_6"))
-                game.revision = uuid4().hex[:16]
+                if not session.game and self.escrow and not await self.escrow.reserve_solo(*key, stake):
+                    raise InvalidMove(tr("games.blackjack.service.move_6"))
                 session.game = game
             if key not in self.shoes and len(self.shoes) >= 1024:
                 self.shoes.pop(next(iter(self.shoes)))
@@ -268,5 +341,5 @@ class BlackjackService:
             raise InvalidMove(tr("games.blackjack.service.resume")) from error
         finally:
             session.busy = False
-            if self.sessions.get(key) is session:
+            if not expiring and self.sessions.get(key) is session:
                 self._arm(key, session, renew=not refresh_only)

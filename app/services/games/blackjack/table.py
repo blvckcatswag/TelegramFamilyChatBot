@@ -3,7 +3,7 @@ from dataclasses import dataclass, field
 
 from app.i18n import tr
 
-from .engine import BlackjackGame, _score, new_deck, valid_stake
+from .engine import BlackjackGame, SplitHands, _score, new_deck, valid_stake
 from .service import InvalidMove
 
 
@@ -17,6 +17,35 @@ class Seat:
     doubled: bool = False
     delta: int = 0
     outcome: str = ""
+    split: SplitHands | None = None
+
+    def play(self, action: str, deck: list[str]) -> None:
+        if action == "timeout":
+            action = "stand"
+        if action not in ("split", "hit", "stand", "double"):
+            raise InvalidMove(tr("games.blackjack.table.move_4"))
+        if self.split or action == "split":
+            try:
+                if self.split:
+                    self.split.move(action, deck)
+                else:
+                    self.split = SplitHands.deal(self.hands[0], self.stake, deck)
+                    self.hands = self.split.hands
+            except ValueError as error:
+                if action == "double":
+                    raise InvalidMove(tr("games.blackjack.table.move_5")) from error
+                raise InvalidMove(tr("games.blackjack.split.unavailable")) from error
+            self.stake = sum(self.split.stakes)
+            self.done = self.split.done
+            return
+        if action == "double":
+            if len(self.hands[0]) != 2:
+                raise InvalidMove(tr("games.blackjack.table.move_5"))
+            self.doubled = True
+            self.stake *= 2
+        if action in ("hit", "double"):
+            self.hands[0].append(deck.pop())
+        self.done = action != "hit" or _score(self.hands[0]) >= 21
 
 
 @dataclass
@@ -62,16 +91,7 @@ class Table:
             current = self.turn
             if action != "timeout" and current is not player:
                 raise InvalidMove(tr("games.blackjack.table.move_3"))
-            if action not in ("timeout", "hit", "stand", "double"):
-                raise InvalidMove(tr("games.blackjack.table.move_4"))
-            if action == "double":
-                if len(current.hands[0]) != 2:
-                    raise InvalidMove(tr("games.blackjack.table.move_5"))
-                current.doubled = True
-                current.stake *= 2
-            if action in ("hit", "double"):
-                current.hands[0].append(self.deck.pop())
-            current.done = action != "hit" or _score(current.hands[0]) >= 21
+            current.play(action, self.deck)
         elif self.phase == "result" and action == "again" and player:
             self.players = []
             self.dealer = []
@@ -112,7 +132,8 @@ class Table:
         elif action == "timeout" or (action == "start" and uid == self.host):
             if len(self.players) < 2:
                 raise InvalidMove(tr("games.blackjack.table.lobby_2"))
-            if len(self.deck) <= 78:
+            # До двух рук на место плюс дилер. Даже с тузами рука не длиннее 21 карты.
+            if len(self.deck) <= max(78, 21 * (2 * len(self.players) + 1)):
                 self.deck = new_deck()
             self.phase = "play"
             self.rounds += 1
@@ -127,10 +148,13 @@ class Table:
         dealer = BlackjackGame(0, dealer_hand=self.dealer, _deck=self.deck)
         dealer.dealer_play()
         for p in self.players:
-            game = BlackjackGame(p.stake, p.hands[0], self.dealer, _deck=self.deck)
-            result = game.natural() or game.play("stand", 0)
-            assert result
-            p.delta = game.payout(result)
+            if p.split:
+                result = p.split.finish(self.dealer)
+                p.delta = sum(p.split.deltas)
+            else:
+                game = BlackjackGame(p.stake, p.hands[0], self.dealer, _deck=self.deck)
+                result = game.natural() or game.compare()
+                p.delta = game.payout(result)
             p.outcome = result.outcome
             key = str(p.uid)
             self.names[key] = p.name

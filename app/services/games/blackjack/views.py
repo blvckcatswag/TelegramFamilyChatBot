@@ -3,7 +3,7 @@ from aiogram.types import InlineKeyboardButton, InlineKeyboardMarkup
 
 from app.models.games import BlackjackProfile
 from app.texts import blackjack as texts
-from .engine import STAKES, BlackjackGame, Result, _card_value, _score
+from .engine import STAKES, BlackjackGame, Result, SplitHands, _card_value, _score
 
 
 def _hand_str(hand: list[str]) -> str:
@@ -20,13 +20,14 @@ def _win_rate(profile: BlackjackProfile) -> str:
     return f"W:{wins} / L:{losses} ({pct}%)"
 
 
-def render_offer(token: str, seconds: int):
+def render_offer(token: str, seconds: int, *, split: bool = False):
     minutes, seconds = divmod(seconds, 60)
-    text = (tr("games.blackjack.views.render_offer", minutes=minutes, seconds=seconds))
-    return text, InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text=tr("games.blackjack.views.render_offer_2"), callback_data=f"bj:resume:{token}")],
-        [InlineKeyboardButton(text=tr("games.blackjack.views.render_offer_3"), callback_data=f"bj:cancel:{token}")],
-    ])
+    key = "games.blackjack.split.offer" if split else "games.blackjack.views.render_offer"
+    text = tr(key, minutes=minutes, seconds=seconds)
+    rows = [[InlineKeyboardButton(text=tr("games.blackjack.views.render_offer_2"), callback_data=f"bj:resume:{token}")]]
+    if not split:
+        rows.append([InlineKeyboardButton(text=tr("games.blackjack.views.render_offer_3"), callback_data=f"bj:cancel:{token}")])
+    return text, InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def cancellation_text(amount: int) -> str:
@@ -79,7 +80,7 @@ def achievements(profile):
     )
 
 
-def _action_kb(can_double: bool, revision: str) -> InlineKeyboardMarkup:
+def _action_kb(can_double: bool, revision: str, *, can_split: bool = False) -> InlineKeyboardMarkup:
     suffix = f":{revision}" if revision else ""
     row = [
         InlineKeyboardButton(text=tr("games.blackjack.views.action_kb"), callback_data=f"bj:hit{suffix}"),
@@ -88,6 +89,8 @@ def _action_kb(can_double: bool, revision: str) -> InlineKeyboardMarkup:
     buttons = [row]
     if can_double:
         buttons.append([InlineKeyboardButton(text=tr("games.blackjack.views.action_kb_3"), callback_data=f"bj:double{suffix}")])
+    if can_split:
+        buttons.append([InlineKeyboardButton(text=tr("games.blackjack.split.button"), callback_data=f"bj:split{suffix}")])
     return InlineKeyboardMarkup(inline_keyboard=buttons)
 
 
@@ -137,18 +140,49 @@ _DOUBLE = {
 }
 
 
+def split_lines(split: SplitHands, *, playing: bool) -> list[str]:
+    lines = []
+    for i, cards in enumerate(split.hands):
+        marker = "👉 " if playing and i == split.active else ""
+        line = marker + tr(
+            "games.blackjack.split.hand", number=i + 1, stake=split.stakes[i],
+            cards=" ".join(cards), score=_score(cards),
+        )
+        if split.deltas:
+            delta = split.deltas[i]
+            line += f" → {delta:+}💰" if delta else tr("games.blackjack.split.draw")
+        elif _score(cards) > 21:
+            line += tr("games.blackjack.split.bust")
+        elif i < split.active or _score(cards) == 21:
+            line += " ✓"
+        lines.append(line)
+    return lines
+
+
+def _split_text(game: BlackjackGame) -> str:
+    assert game.split
+    dealer = (f"{_hand_str(game.dealer_hand)} ({_score(game.dealer_hand)})" if game.split.done
+              else f"{game.dealer_hand[0]} 🂠")
+    lines = [tr("games.blackjack.split.title", stake=game.reserved, dealer=dealer), ""]
+    lines.extend(split_lines(game.split, playing=True))
+    if not game.split.done:
+        lines.append("\n" + tr("games.blackjack.split.hint"))
+    return "\n".join(lines)
+
+
 def render_round(game: BlackjackGame, result: Result | None, balance: int):
     if result is None:
-        return _game_text(game), _action_kb(game.can_double(balance), game.revision)
+        text = _split_text(game) if game.split else _game_text(game)
+        return text, _action_kb(game.can_double(balance), game.revision, can_split=game.can_split(balance))
     delta = game.payout(result)
-    result_line = (_DOUBLE if game.doubled else _NORMAL)[result]
+    result_line = tr("games.blackjack.split.total") if game.split else phrase((_DOUBLE if game.doubled else _NORMAL)[result])
     new_balance = balance
     sign = "+" if delta > 0 else ""
     text = (
         tr(
             "games.blackjack.views.render_round",
-            game_text_game__dealer_hidden_=_game_text(game, dealer_hidden=False),
-            result_line=phrase(result_line),
+            game_text_game__dealer_hidden_=_split_text(game) if game.split else _game_text(game, dealer_hidden=False),
+            result_line=result_line,
             if_delta____0_else='➕' if delta >= 0 else '➖',
             sign=sign,
             delta=delta,

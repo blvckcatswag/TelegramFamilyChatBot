@@ -35,7 +35,7 @@ from app.services.games.roulette.service import RouletteService
 from app.services.games.roulette.handlers import router as roulette_router
 from app.services.games.blackjack.table_handlers import watch
 from app.services.games.blackjack.routes import router as blackjack_router
-from app.services.games.blackjack.handlers import show_timeout
+from app.services.games.blackjack.handlers import show_split_timeout, show_timeout
 from app.services.games.blackjack.loans import Loans
 from app.services.games.blackjack.service import BlackjackService
 from app.db.repositories import blackjack as blackjack_accounts
@@ -186,7 +186,11 @@ async def run_bot(bot: Bot):
     roulette = RouletteService(bot, timers)
     duels = Duels(cfg.DUEL_ACCEPT_TIMEOUT, partial(show_expired_duel, bot))
     await blackjack_accounts.refund_solo()
-    blackjack = BlackjackService(blackjack_accounts, partial(show_timeout, bot), escrow=blackjack_accounts)
+    blackjack = BlackjackService(
+        blackjack_accounts, partial(show_timeout, bot), escrow=blackjack_accounts,
+        on_split_timeout=partial(show_split_timeout, bot),
+    )
+    await blackjack.restore_splits()
     dp = Dispatcher(
         access=AccessPolicy(cfg.SUPERADMIN_ID, users),
         storage=MemoryStorage(), reminder_service=ReminderService(reminder_store, timers),
