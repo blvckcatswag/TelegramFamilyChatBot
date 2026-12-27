@@ -229,6 +229,11 @@ async def test_legacy_active_table_has_no_invented_actions(integration_db, monke
 
 
 async def test_six_split_aces_and_long_names(integration_db, monkeypatch):
+    from dataclasses import replace
+    from datetime import datetime
+
+    from app.utils.helpers import KYIV_TZ
+
     cards = ["K♣", "7♣"] + ["A♣", "A♥"] * 6 + ["K♠", "7♦"] * 6
     monkeypatch.setattr(table, "new_deck", lambda: cards[::-1])
     t = await table_store.change(-10, 42, 0, "create", 11)
@@ -238,10 +243,15 @@ async def test_six_split_aces_and_long_names(integration_db, monkeypatch):
     for uid in range(11, 17):
         t = await table_store.change(-10, 42, t.version, "split", uid)
     page = await archive.read(-10, 16)
+    # Время 23:24 содержит «3:2», но не относится к выплате.
+    finished = datetime(2026, 12, 27, 23, 24, tzinfo=KYIV_TZ)
+    page = replace(page, finished_at=int(finished.timestamp()))
     assert page.receipt["delta"] == 200
     for seat in range(7):
         with languages("uk", "ru"):
             text, keyboard = render(page, 16, seat)
         assert len(text) < 4096
-        assert "1:1" in text and "3:2" not in text and "&amp;" in text
+        assert "23:24" in text
+        assert text.count("виплата 1:1 → +100💰") == 2
+        assert "&amp;" in text
         assert all(len(b.callback_data.encode()) <= 64 for row in keyboard.inline_keyboard for b in row)
