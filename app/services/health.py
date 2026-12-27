@@ -1,4 +1,5 @@
 """Личная диагностика суперадминистратора без хранения содержимого обновлений."""
+from app.i18n import tr
 import asyncio
 import os
 from collections import deque
@@ -28,13 +29,13 @@ async def database_status() -> str:
         async with asyncio.timeout(DB_TIMEOUT):
             db = await get_db()
             if await db.fetchval("SELECT 1") != 1:
-                return "🔴 БД · неожиданный ответ"
+                return tr("health.database_status")
     except TimeoutError:
-        return "🔴 БД · превышено время ожидания"
+        return tr("health.database_status_2")
     except Exception:
-        return "🔴 БД · недоступна"
+        return tr("health.database_status_3")
     name = "PostgreSQL" if db.is_postgres else "SQLite"
-    return f"🟢 {name} · {(monotonic() - started) * 1000:.0f} мс"
+    return tr("health.database_status_4", name=name, elapsed_ms=(monotonic() - started) * 1000)
 
 
 class Health:
@@ -67,46 +68,49 @@ class Health:
             self.fresh = self.checked
 
     def power_lines(self) -> list[str]:
-        lines = ["", "⚡ Графики света · Киев"]
+        lines = ["", tr("health.power_lines")]
         if not self.checked:
             late = monotonic() - self.started > LATE_MINUTES * 60
-            return lines + [f"🟡 Нет опроса более {LATE_MINUTES} мин" if late else "Первый опрос ещё не завершён"]
-        lines.append(f"Последняя проверка · {self.checked:%d.%m %H:%M}")
+            return lines + [tr(
+                "health.power_lines_2",
+                late_minutes=LATE_MINUTES,
+            ) if late else tr("health.power_lines_3")]
+        lines.append(tr("health.power_lines_4", self_checked=self.checked))
         if now_kyiv() - self.checked > timedelta(minutes=LATE_MINUTES):
-            lines.append("🟡 Опрос задерживается")
+            lines.append(tr("health.power_lines_5"))
         if self.fresh:
-            lines.append(f"Последний свежий ответ · {self.fresh:%d.%m %H:%M}")
+            lines.append(tr("health.power_lines_6", self_fresh=self.fresh))
         if self.report is None:
-            lines.append("🔴 Задание пропущено или завершилось ошибкой")
+            lines.append(tr("health.power_lines_7"))
         else:
             lines.extend(self.report.cities)
             if self.report.failures:
-                lines.append(f"🔴 Ошибок обновления карточек · {self.report.failures}")
+                lines.append(tr("health.power_lines_8", failures=self.report.failures))
             elif not self.report.cities:
-                lines.append("Нет активных линий для проверки")
+                lines.append(tr("health.power_lines_9"))
         return lines
 
     async def status(self) -> str:
         db = await database_status()
         minutes = int((monotonic() - self.started) // 60)
-        scheduler = ("🟢 Планировщик работает" if self.scheduler.state == STATE_RUNNING
-                     else "🔴 Планировщик остановлен или на паузе")
+        scheduler = (tr("health.status") if self.scheduler.state == STATE_RUNNING
+                     else tr("health.status_2"))
         restarts = int(os.getenv("BOT_LOCK_RESTARTS", "0"))
         revision = os.getenv("RAILWAY_GIT_COMMIT_SHA", "")[:7]
         version = f" · <code>{revision}</code>" if len(revision) == 7 and all(
             char in "0123456789abcdef" for char in revision
         ) else ""
         lines = [
-            "🩺 <b>Состояние бота</b>" + version,
-            f"Время работы · {minutes // 60} ч {minutes % 60} мин",
-            db, scheduler, f"Перезапусков из-за потери блокировки · {restarts}",
-            "", "<b>С запуска процесса</b>", f"Обновлений Telegram · {self.total}",
+            tr("health.status_3") + version,
+            tr("health.status_4", hours=minutes // 60, minutes=minutes % 60),
+            db, scheduler, tr("health.status_5", restarts=restarts),
+            "", tr("health.status_6"), tr("health.status_7", total=self.total),
         ]
         if self.total:
-            lines.append(f"Ошибок обработки · {self.errors} ({self.errors / self.total:.2%})")
+            lines.append(tr("health.status_8", errors=self.errors, error_rate=self.errors / self.total))
             times = sorted(self.samples)
             p50, p95 = (times[ceil(len(times) * p) - 1] for p in (0.50, 0.95))
-            lines.append(f"Обработка p50 / p95 · {p50:.0f} / {p95:.0f} мс (последние {len(times)})")
+            lines.append(tr("health.status_9", p50=p50, p95=p95, samples=len(times)))
         return "\n".join(lines + timing_lines() + self.power_lines())
 
     async def command(self, message: Message, access: AccessPolicy):

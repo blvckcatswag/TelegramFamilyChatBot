@@ -7,12 +7,12 @@ from app.services.electricity_catalog import CITIES, FAMILY_CITIES, available_li
 
 PERSON_LIMIT = 3
 CHAT_LIMIT = 20
-PINNED = "Линия закреплена"
-DELETED = "Линия удалена для всех"
-UNPINNED = "Привязка снята"
-UPDATED = "Оповещения группы изменены"
-PERSONAL = "Личные оповещения изменены"
-STALE = "Линия изменилась. Откройте меню заново."
+PINNED = "db.repositories.electricity.pinned"
+DELETED = "db.repositories.electricity.deleted"
+UNPINNED = "db.repositories.electricity.unpinned"
+UPDATED = "db.repositories.electricity.updated"
+PERSONAL = "db.repositories.electricity.personal"
+STALE = "db.repositories.electricity.stale"
 
 
 async def _create(conn, chat, city, line, *, shared=False):
@@ -81,14 +81,14 @@ async def queues(chat, user=0):
 
 async def pin(chat, user, city, line, *, version=None):
     if city not in CITIES or line not in available_lines(city) or user <= 0:
-        return "Неизвестная линия"
+        return "db.repositories.electricity.pin"
     async with _write(chat) as conn:
         mine = await conn.fetch(
             "SELECT city,line FROM ElectricityWatch WHERE chat_id=$1 AND user_id=$2", chat, user)
         if any(row["city"] == city and row["line"] == line for row in mine):
-            return "Линия уже закреплена"
+            return "db.repositories.electricity.pin_2"
         if len(mine) >= PERSON_LIMIT:
-            return f"Личный лимит — {PERSON_LIMIT} линии"
+            return "db.repositories.electricity.pin_3"
         args = (chat, city, line)
         current = await conn.fetchval(
             "SELECT version FROM ElectricityQueue WHERE chat_id=$1 AND city=$2 AND line=$3", *args)
@@ -96,7 +96,7 @@ async def pin(chat, user, city, line, *, version=None):
             return STALE
         if not current:
             if await conn.fetchval("SELECT COUNT(*) FROM ElectricityQueue WHERE chat_id=$1", chat) >= CHAT_LIMIT:
-                return f"В группе уже {CHAT_LIMIT} линий. Можно присоединиться к существующей."
+                return "db.repositories.electricity.pin_4"
             await _create(conn, *args)
         else:
             await conn.execute(
@@ -180,7 +180,7 @@ async def modify(chat, user, version, action):
         args = (chat, row["city"], row["line"])
         if action in ("delete", "changes0", "changes1", "warning0", "warning1"):
             if not await owner(chat, user, conn):
-                return "Только владелец группы"
+                return "db.repositories.electricity.modify"
             if action == "delete":
                 await conn.execute("DELETE FROM ElectricityQueue WHERE version=$1", version)
                 return DELETED
@@ -194,7 +194,7 @@ async def modify(chat, user, version, action):
             "SELECT 1 FROM ElectricityWatch WHERE chat_id=$1 AND city=$2 AND line=$3 AND user_id=$4",
             *args, user,
         ):
-            return "Сначала закрепите линию"
+            return "db.repositories.electricity.modify_2"
         if action == "unpin":
             await _detach(conn, chat, user, *args[1:])
             return UNPINNED
@@ -203,7 +203,7 @@ async def modify(chat, user, version, action):
         if action[-1] != "0" and not await conn.fetchval(
             "SELECT 1 FROM ElectricityStarted WHERE user_id=$1", user
         ):
-            return "Сначала отправьте /start боту в личке, затем выберите режим здесь."
+            return "db.repositories.electricity.modify_3"
         if action == "mychanges1" or (action == "mychanges2" and not row["changes"]):
             await _sync_personal_plans(conn, *args, user=user)
         await conn.execute(

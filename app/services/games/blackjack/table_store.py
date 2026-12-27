@@ -1,3 +1,4 @@
+from app.i18n import tr
 import json
 import time
 from dataclasses import asdict
@@ -30,12 +31,12 @@ async def change(chat, mid, version, action, uid=0, name="", stake=0, *, replace
         old = load(state) if state else None
         if action == "create":
             if old and old.phase != "closed":
-                raise InvalidMove("В этом чате уже есть стол.")
+                raise InvalidMove(tr("games.blackjack.table_handlers.table_click_2"))
             table = Table(mid, uid, now + 60, version=old.version + 1 if old else 1, fresh_lobby=True)
         else:
             if (not old or old.mid != mid or old.version != version or
                     action != "timeout" and now >= old.deadline):
-                raise InvalidMove("Карточка устарела.")
+                raise InvalidMove(tr("games.blackjack.table_store.stale"))
             table = load(state)
             if action == "replace":
                 table.mid = replacement_mid
@@ -70,7 +71,7 @@ async def apply_changes(conn, postgres, chat, old, table):
                        VALUES ($1,$2) ON CONFLICT DO NOTHING""", chat, uid,
                 )
             if not await hold(conn, chat, uid, amount):
-                raise InvalidMove("Недостаточно кредитов.")
+                raise InvalidMove(tr("games.blackjack.table_store.insufficient"))
         if table.phase == "result" and player:
             await settle(conn, postgres, chat, uid, player.delta, player.outcome, player.stake)
             table.wins[str(uid)] = await conn.fetchval(

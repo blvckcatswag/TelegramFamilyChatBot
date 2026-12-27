@@ -8,14 +8,15 @@ from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.db.repositories.locales import delivery_locale
+from app.i18n import game, language, group_language, personal, tr
 from app.db.repositories import settings
 from app.db.repositories.blackjack import InsufficientFunds
 from app.texts.games import GAMES_DISABLED
 from app.texts.blackjack import BJ_BALANCE_ZERO, BJ_TIMEOUT
 from app.utils.helpers import accessible_message, safe_edit_text
 from . import table_store
-from .engine import STAKES
+from .engine import STAKES, _score
 from .service import BlackjackService, InvalidMove, Session
 from .views import _borrow_kb, _play_again_kb, cancellation_text, render_menu, render_offer, render_round
 
@@ -48,8 +49,10 @@ async def _display(message: Message, callback: CallbackQuery | None,
             delay = max(1, exc.retry_after)
             retry = attempt < 2 and delay <= remaining
             if callback and not attempt:
-                notice = (f"Telegram ограничил обновления. Повторю через {delay} с."
-                          if retry else f"Пауза Telegram. Попробуй снова через {delay} с.")
+                notice = tr(
+                    "games.blackjacks.display" if retry else "games.blackjacks.display_2",
+                    delay=delay, locale=personal.get(),
+                )
                 await _ack(callback, notice)
             if not retry:
                 sentry_sdk.capture_exception(exc, level="warning")
@@ -62,9 +65,10 @@ async def _display(message: Message, callback: CallbackQuery | None,
 
 async def show_timeout(bot: Bot, chat_id: int, message_id: int):
     try:
-        await bot.edit_message_text(
-            BJ_TIMEOUT, chat_id=chat_id, message_id=message_id, reply_markup=_play_again_kb()
-        )
+        with language(await delivery_locale(chat_id)):
+            await bot.edit_message_text(
+                game(BJ_TIMEOUT), chat_id=chat_id, message_id=message_id, reply_markup=_play_again_kb()
+            )
     except TelegramAPIError:
         logger.warning("Could not display blackjack timeout", exc_info=True)
 
@@ -73,12 +77,12 @@ async def show_timeout(bot: Bot, chat_id: int, message_id: int):
 @router.callback_query(F.data == "game:blackjack")
 async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackService):
     if isinstance(event, Message) and event.sender_chat:
-        return await event.answer("Для игры отправь команду от своего имени.")
+        return await event.answer(tr("games.blackjacks.cmd_blackjack"))
     if event.from_user is None:
         return
     if isinstance(event, CallbackQuery):
         if not accessible_message(event.message):
-            await event.answer(BUTTON_UNAVAILABLE)
+            await event.answer(tr("core.unavailable", locale=personal.get()))
             return
         callback = event
         message = event.message
@@ -94,29 +98,32 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
             await message.answer(text)
 
     if not (await settings.get_settings(key[0])).get("games_enabled"):
-        return await notify(GAMES_DISABLED)
+        return await notify(game(GAMES_DISABLED))
     if not blackjack.reserve(key, message.message_id if callback else None):
         if callback is None and key in blackjack.sessions:
             try:
-                text, kb = render_offer(*blackjack.offer(key))
+                async with group_language():
+                    text, kb = render_offer(*blackjack.offer(key))
             except InvalidMove as error:
                 return await notify(str(error))
             return await _display(message, None, text, kb)
-        return await notify("🃏 У тебя уже идёт игра или это сообщение занято.")
+        return await notify(tr("games.blackjacks.cmd_blackjack_2"))
     try:
         if callback and key[0] < 0:
             table = await table_store.lookup(key[0])
             if table and table.mid == message.message_id:
-                return await notify("Эта карточка принадлежит общему столу.")
+                return await notify(tr("games.blackjacks.cmd_blackjack_3"))
         profile = await blackjack.accounts.get_blackjack_profile(*key)
         balance = profile["balance"]
         if balance <= 0:
-            text, kb = BJ_BALANCE_ZERO, _borrow_kb()
+            async with group_language():
+                text, kb = game(BJ_BALANCE_ZERO), _borrow_kb()
         elif balance < 2:
-            return await notify(f"💰 Баланс {balance}💰 — слишком мало для ставки. Получи /weekly")
+            return await notify(tr("games.blackjacks.cmd_blackjack_4", balance=balance))
         else:
             menu_id = uuid4().hex[:12]
-            text, kb = render_menu(profile, menu_id)
+            async with group_language():
+                text, kb = render_menu(profile, menu_id)
         message_id = await _display(message, callback, text, kb)
         if balance > 0 and message_id is not None:
             blackjack.open(key, message_id, menu_id=menu_id)
@@ -128,11 +135,12 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
 @router.callback_query(F.data.startswith("bj:cancel:"))
 async def manage_game(callback: CallbackQuery, blackjack: BlackjackService):
     if not callback.data or not accessible_message(callback.message):
-        return await _ack(callback, BUTTON_UNAVAILABLE)
+        return await _ack(callback, tr("core.unavailable", locale=personal.get()))
     message = callback.message
     key = message.chat.id, callback.from_user.id
     _, action, token = callback.data.split(":", 2)
 
+    @group_language()
     async def display(session: Session):
         if session.game:
             if blackjack.escrow:
@@ -151,7 +159,8 @@ async def manage_game(callback: CallbackQuery, blackjack: BlackjackService):
             text = cancellation_text(amount)
             await _ack(callback, text, alert=True)
             try:
-                await safe_edit_text(message, text, reply_markup=None)
+                async with group_language():
+                    await safe_edit_text(message, cancellation_text(amount), reply_markup=None)
             except TelegramAPIError:
                 logger.warning("Не удалось убрать кнопки после отмены блэкджека", exc_info=True)
         else:
@@ -160,26 +169,34 @@ async def manage_game(callback: CallbackQuery, blackjack: BlackjackService):
         await _ack(callback, str(error), alert=True)
     except TelegramAPIError:
         logger.warning("Не удалось перенести карточку блэкджека", exc_info=True)
-        await _ack(callback, "Не удалось показать игру. Повтори /blackjack.", alert=True)
+        await _ack(callback, tr("games.blackjacks.manage_game"), alert=True)
 
 
 @router.callback_query(F.data.startswith("bj:stake:"))
-@router.callback_query(F.data.in_({"bj:hit", "bj:stand", "bj:double"}))
+@router.callback_query(F.data.regexp(r"^bj:(hit|stand|double)(:[a-f0-9]{16})?$"))
 async def play(callback: CallbackQuery, blackjack: BlackjackService):
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     _, action, *args = callback.data.split(":")
     key = callback.message.chat.id, callback.from_user.id
     stake = int(args[0]) if len(args) == 1 and args[0] in {str(s) for s in STAKES} else 0
     try:
-        state = await blackjack.move(key, callback.message.message_id, action, stake)
+        revision = args[0] if args and action != "stake" else ""
+        state, refresh_only = await blackjack.move_button(
+            key, callback.message.message_id, action, stake, revision,
+        )
     except InsufficientFunds:
-        return await _ack(callback, "Баланс изменился, попробуй снова.", alert=True)
+        return await _ack(callback, tr("games.blackjacks.play"), alert=True)
     except InvalidMove as error:
         await _ack(callback, str(error), alert=True)
         return
-    with blackjack.updating_display(key, callback.message.message_id):
-        text, keyboard = render_round(*state)
-        if await _display(callback.message, callback, text, keyboard) is not None:
+    with blackjack.updating_display(key, callback.message.message_id, refresh_only=refresh_only):
+        if refresh_only:
+            cards = state[0].player_hand
+            await _ack(callback, tr("games.blackjack.stale", card=cards[-1], score=_score(cards),
+                                    locale=personal.get()))
+        async with group_language():
+            text, keyboard = render_round(*state)
+        if await _display(callback.message, None if refresh_only else callback, text, keyboard, edit=True) is not None:
             blackjack.display_updated(key)

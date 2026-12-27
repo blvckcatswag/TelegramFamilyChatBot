@@ -5,6 +5,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from math import isfinite
 
+from app.i18n import personal, tr
+
 
 def duration(args: list[str], default: int) -> int:
     minutes = default
@@ -64,12 +66,12 @@ class Duels:
         key = chat, challenger
         entry = self._pending.get(key)
         if not entry or entry[0].message_id != message_id:
-            raise DuelUnavailable("⚔️ Дуэль уже завершена или отменена.")
+            raise DuelUnavailable(tr("games.duel_service.accept", locale=personal.get()))
         challenge, task = entry
         if challenger == acceptor:
-            raise DuelUnavailable("⚔️ Нельзя принять свою дуэль!")
+            raise DuelUnavailable(tr("games.duel_service.accept_2", locale=personal.get()))
         if challenge.opponent is not None and challenge.opponent != acceptor:
-            raise DuelUnavailable("⚔️ Этот вызов не для тебя!")
+            raise DuelUnavailable(tr("games.duel_service.accept_3", locale=personal.get()))
         del self._pending[key]
         task.cancel()
         return challenge

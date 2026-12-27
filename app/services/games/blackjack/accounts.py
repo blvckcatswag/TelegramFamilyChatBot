@@ -1,3 +1,4 @@
+from app.i18n import game, group_language, tr
 from html import escape
 
 from aiogram import Router
@@ -20,10 +21,10 @@ async def cmd_weekly(message: Message):
     result = await blackjack_repo.claim_weekly_credits(chat_id, user_id)
     if result is True:
         profile = await blackjack_repo.get_blackjack_profile(chat_id, user_id)
-        await message.answer(BJ_WEEKLY_CLAIMED.format(balance=profile["balance"]))
+        await message.answer(game(BJ_WEEKLY_CLAIMED).format(balance=profile["balance"]))
     else:
-        next_time = result.strftime("%d.%m в %H:%M")
-        await message.answer(BJ_WEEKLY_COOLDOWN.format(next_time=next_time))
+        next_time = result.strftime(tr("games.blackjack.accounts.cmd_weekly"))
+        await message.answer(game(BJ_WEEKLY_COOLDOWN).format(next_time=next_time))
 
 
 @router.message(Command("balance"))
@@ -33,23 +34,29 @@ async def cmd_balance(message: Message):
     profile = await blackjack_repo.get_blackjack_profile(message.chat.id, message.from_user.id)
     wr = _win_rate(profile)
     await message.answer(
-        f"💰 <b>Твой баланс</b>\n\n"
-        f"Кредиты: <b>{profile['balance']}💰</b>\n"
-        f"Макс. баланс: {profile['max_balance']}💰\n"
-        f"Партий: {profile['total_games']} | {wr}\n{title(profile['wins'])}\n{achievements(profile)}",
+        tr(
+            "games.blackjack.accounts.cmd_balance",
+            profile__balance=profile['balance'],
+            profile__max_balance=profile['max_balance'],
+            profile__total_games=profile['total_games'],
+            wr=wr,
+            title_profile__wins=title(profile['wins']),
+            achievements_profile=achievements(profile),
+        ),
         parse_mode="HTML",
     )
 
 
 @router.message(Command("top_blackjack"))
+@group_language()
 async def cmd_top_blackjack(message: Message):
     chat_id = message.chat.id
     top = await blackjack_repo.get_blackjack_top(chat_id, 10)
     if not top:
-        await message.answer("💰 Никто ещё не играл в блэкджек.")
+        await message.answer(tr("games.blackjack.accounts.cmd_top_blackjack"))
         return
 
-    lines = ["💰 <b>Топ блэкджека</b>\n"]
+    lines = [tr("games.blackjack.accounts.cmd_top_blackjack_2")]
     for i, row in enumerate(top, 1):
         name = row["first_name"] or row["username"] or "???"
         total = row["total_games"] or 0

@@ -1,16 +1,16 @@
 # Ответы бота на триггерные слова (ясно, ок, угу и т.д.)
 # Срабатывает с вероятностью TRANSLATOR_TRIGGER_CHANCE (настраивается в .env)
 TRANSLATOR_RESPONSES = [
-    "«Ясно». Диалог похоронен. Спасибо за участие ⚰️",
-    "«Ясно» — краткая версия «думать сегодня не буду» 🧠",
-    "«Ок». Человек выложился на максимум 💪",
-    "«Угу». Признак жизни есть, мысли пока не обнаружены 🔍",
-    "«Понял». Смело. Теперь бы ещё действительно понять 😏",
-    "«Ясно». Когда разговор убивают двумя слогами 🪓",
-    "«Ок». Аргументация уровня табуретки 🪑",
-    "«Угу». Ответ человека, который уже мысленно ушёл за чаем ☕",
-    "«Ясно». Самое дешёвое сообщение в интернете 📉",
-    "«Понял». Звучит как чистый оптимизм 🤡",
-    "«Ок». Великая мысль, лаконично изложена 🧾",
-    "«Угу». Диалог держится на честном слове 🪫",
+    "texts.translator.translator_responses",
+    "texts.translator.translator_responses_2",
+    "texts.translator.translator_responses_3",
+    "texts.translator.translator_responses_4",
+    "texts.translator.translator_responses_5",
+    "texts.translator.translator_responses_6",
+    "texts.translator.translator_responses_7",
+    "texts.translator.translator_responses_8",
+    "texts.translator.translator_responses_9",
+    "texts.translator.translator_responses_10",
+    "texts.translator.translator_responses_11",
+    "texts.translator.translator_responses_12",
 ]

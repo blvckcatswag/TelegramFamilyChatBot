@@ -1,3 +1,5 @@
+from app.i18n import game
+from app.i18n import tr
 import random
 
 from app.db.repositories import cactus as cactus_repo
@@ -16,12 +18,12 @@ OVERWATER_CHANCES = [0.0, 0.10, 0.30, 0.60, 0.85, 1.0]
 
 # Cactus growth stages
 STAGES = [
-    (0, "🌱", "Семечко"),
-    (5, "🌿", "Росток"),
-    (15, "🌵", "Маленький кактус"),
-    (30, "🏜️🌵", "Взрослый кактус"),
-    (50, "🌸🌵", "Цветущий кактус"),
-    (100, "👑🌵", "Легендарный кактус"),
+    (0, "🌱", "games.cactus_service.stages"),
+    (5, "🌿", "games.cactus_service.stages_2"),
+    (15, "🌵", "games.cactus_service.stages_3"),
+    (30, "🏜️🌵", "games.cactus_service.stages_4"),
+    (50, "🌸🌵", "games.cactus_service.stages_5"),
+    (100, "👑🌵", "games.cactus_service.stages_6"),
 ]
 
 def _get_stage(height: int) -> tuple[str, str]:
@@ -30,14 +32,14 @@ def _get_stage(height: int) -> tuple[str, str]:
     for threshold, emoji, name in STAGES:
         if height >= threshold:
             result = (emoji, name)
-    return result
+    return result[0], tr(result[1])
 
 
 async def water(chat_id: int, user_id: int) -> tuple[str, bool]:
     """Return the result text and whether a mute should be attempted."""
     s = await settings_repo.get_settings(chat_id)
     if not s.get("games_enabled"):
-        return GAMES_DISABLED, False
+        return game(GAMES_DISABLED), False
 
     cactus = await cactus_repo.get_cactus(chat_id, user_id)
     today = today_str()
@@ -52,7 +54,7 @@ async def water(chat_id: int, user_id: int) -> tuple[str, bool]:
     if random.random() < overwater_chance:
         old_height = cactus.height_cm
         await cactus_repo.reset_cactus(chat_id, user_id)
-        return random.choice(CACTUS_DEATH).format(height=old_height), False
+        return game(random.choice(CACTUS_DEATH)).format(height=old_height), False
 
     waters_today += 1
 
@@ -61,20 +63,28 @@ async def water(chat_id: int, user_id: int) -> tuple[str, bool]:
         new_height = max(0, cactus.height_cm - 1)
         await cactus_repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
 
-        return random.choice(CACTUS_NEGATIVE) + f"\n📉 Штраф: -1 см (= {new_height} см)", True
+        return game(random.choice(CACTUS_NEGATIVE)) + tr(
+            "games.cactus_service.water",
+            new_height=new_height,
+        ), True
 
     # Success
     new_height = cactus.height_cm + 1
     await cactus_repo.update_cactus(chat_id, user_id, new_height, today, waters_today)
 
     stage_emoji, stage_name = _get_stage(new_height)
-    pos_text = random.choice(CACTUS_POSITIVE)
-    pos_text += f"\n{stage_emoji} {stage_name} | {new_height} см"
+    pos_text = game(random.choice(CACTUS_POSITIVE))
+    pos_text += tr(
+        "games.cactus_service.water_2",
+        stage_emoji=stage_emoji,
+        stage_name=stage_name,
+        new_height=new_height,
+    )
 
     next_chance_idx = min(waters_today, len(OVERWATER_CHANCES) - 1)
     next_chance = OVERWATER_CHANCES[next_chance_idx]
     if next_chance > 0:
-        warning = random.choice(CACTUS_OVERWATER)
-        pos_text += f"\n\n⚠️ {warning} (шанс перелива: {int(next_chance * 100)}%)"
+        warning = game(random.choice(CACTUS_OVERWATER))
+        pos_text += tr("games.cactus_service.water_3", warning=warning, chance_percent=int(next_chance * 100))
 
     return pos_text, False

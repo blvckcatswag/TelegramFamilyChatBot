@@ -21,23 +21,24 @@ from aiogram.filters.chat_member_updated import (
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.keyboard import InlineKeyboardBuilder
 
-from app.bot.keyboards.labels import ELECTRICITY
+from app.bot.keyboards.labels import ELECTRICITY, variants
 from app.db.database import get_db
 from app.db.repositories import electricity as store
+from app.db.repositories.locales import delivery_locale
+from app.i18n import language, personal, tr
 from app.services import electricity_menu as menu
 from app.services.electricity_alerts import changes, muted_cities, notify, set_muted
 from app.services.electricity_catalog import CITIES, available_lines
 from app.services.electricity_locations import line_menu, location_menu
 from app.services.kolybude import REGIONS, queue_schedule
 from app.services.power_report import POLL_MINUTES
-from app.texts.core import BUTTON_UNAVAILABLE
 from app.utils.helpers import accessible_message
 
 router = Router(name="electricity")
 KYIV = ZoneInfo("Europe/Kyiv")
 API = "https://svitlopulse.andrewboyko.name/api/v1"
-STATUS = {"on": "🟢 Свет есть", "off": "🔴 Света нет",
-          "maybe": "🟡 Возможно отключение", "unknown": "⚪ Нет данных"}
+STATUS = {"on": "electricity.status", "off": "electricity.status_2",
+          "maybe": "electricity.status_3", "unknown": "electricity.status_4"}
 
 
 def parse_time(value):
@@ -46,7 +47,11 @@ def parse_time(value):
 
 def duration(minutes):
     hours, rest = divmod(minutes, 60)
-    return f"{hours} ч {rest} мин" if rest else f"{hours} ч"
+    return tr(
+        "electricity.duration",
+        hours=hours,
+        rest=rest,
+    ) if rest else tr("electricity.duration_2", hours=hours)
 
 
 def daily_totals(group, now):
@@ -81,17 +86,23 @@ def describe(data, now):
     operator = data["operator"]
     age = now - parse_time(operator["updated_at"])
     if data.get("demo") or operator["stale"] or not timedelta() <= age <= timedelta(minutes=45):
-        return "⚪ Нет свежих данных"
+        return tr("electricity.describe")
     if group.get("class") == "emergency":
-        return "⚠️ Аварийные отключения, график может не действовать"
-    rows = [STATUS.get(group["state"], STATUS["unknown"])]
+        return tr("electricity.describe_2")
+    rows = [tr(STATUS.get(group["state"], STATUS["unknown"]))]
     if group.get("next_at"):
         change = parse_time(group["next_at"])
         minutes = int((change - now).total_seconds() // 60)
         if minutes >= 0:
-            label = STATUS.get(group.get("next_state"), STATUS["unknown"])
-            rows.append(f"{change:%H:%M} · {label} (через {minutes // 60} ч {minutes % 60} мин)")
-    for kind, title in (("off", "Без света"), ("maybe", "Возможны отключения")):
+            label = tr(STATUS.get(group.get("next_state"), STATUS["unknown"]))
+            rows.append(tr(
+                "electricity.describe_3",
+                change=change,
+                label=label,
+                hours=minutes // 60,
+                minutes=minutes % 60,
+            ))
+    for kind, title in (("off", tr("electricity.describe_4")), ("maybe", tr("electricity.describe_5"))):
         periods: list[tuple[datetime, datetime]] = []
         for slot in group.get("today") or []:
             if slot["kind"] != kind:
@@ -108,9 +119,9 @@ def describe(data, now):
     totals = daily_totals(group, now)
     if totals:
         on, off, possible = totals
-        summary = f"За сутки · 🟢 со светом {duration(on)} · 🔴 без света {duration(off)}"
+        summary = tr("electricity.describe_6", duration_on=duration(on), duration_off=duration(off))
         if possible:
-            summary += f" · 🟡 под вопросом {duration(possible)}"
+            summary += tr("electricity.describe_7", duration_possible=duration(possible))
         rows.append(summary)
     return "\n".join(rows)
 
@@ -128,7 +139,7 @@ async def schedule(session, operator, line, now):
             return describe(data, now), data
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         pass
-    return "⚪ График недоступен", None
+    return tr("electricity.schedule"), None
 
 
 async def with_backup(session, operator, line, now, primary):
@@ -150,11 +161,11 @@ async def with_backup(session, operator, line, now, primary):
                 backup["group"]["tomorrow"] = group.get("tomorrow") or []
             backup["source"] = "kolybude"
             logger.info("Резервный график для %s %s", operator, line)
-            return describe(backup, now) + "\nИсточник · Коли буде", backup
+            return describe(backup, now) + tr("electricity.with_backup"), backup
     except (aiohttp.ClientError, TimeoutError, ValueError, KeyError, TypeError, AttributeError):
         logger.warning("Не удалось получить резервный график для %s %s", operator, line)
     if data and not group.get("today") and not text.startswith("⚪"):
-        return text + "\n⚪ Нет графика на сегодня", data
+        return text + tr("electricity.with_backup_2"), data
     return primary
 
 
@@ -166,20 +177,33 @@ async def save(chat, user, city, line):
         await conn.execute("DELETE FROM ElectricityLine WHERE chat_id=$1 AND user_id=$2", chat, user)
         await conn.execute("INSERT INTO ElectricityLine(chat_id,user_id,city,line) VALUES ($1,$2,$3,$4)",
                            chat, user, city, line)
-    return "Линия сохранена"
+    return tr("electricity.save")
 
 
-def brief_status(result):
-    status, *details = result.splitlines()
-    if status.startswith("⚪"):
-        return "⚪ нет данных"
-    if status.startswith("⚠"):
-        return "⚠️ аварийные"
-    if details and details[0][:1].isdigit():
-        time, _, next_status = details[0].partition(" · ")
-        event = {"🟢": "Включение", "🔴": "Отключение", "🟡": "Возможно отключение"}
-        return f"{status[0]} {event.get(next_status[:1], 'Изменение')} в {time}"
-    return status
+def brief_status(data, now):
+    if not data or data.get("demo"):
+        return tr("electricity.brief_status")
+    source, group = data["operator"], data["group"]
+    age = now - parse_time(source["updated_at"])
+    if source["stale"] or not timedelta() <= age <= timedelta(minutes=45):
+        return tr("electricity.brief_status")
+    if group.get("class") == "emergency":
+        return tr("electricity.brief_status_2")
+    state = group.get("state")
+    icons = {"on": "🟢", "off": "🔴", "maybe": "🟡"}
+    if state not in icons:
+        return tr("electricity.brief_status")
+    if group.get("next_at") and (change := parse_time(group["next_at"])) >= now:
+        events = {"on": "electricity.brief_status_3", "off": "electricity.brief_status_4",
+                  "maybe": "electricity.brief_status_5"}
+        return tr("electricity.brief_status_6", icon=icons[state],
+                  event=tr(events.get(group.get("next_state"), "electricity.change")),
+                  time=change.strftime("%H:%M"))
+    return tr(STATUS[state])
+
+
+def outcome(code):
+    return tr(code, CHAT_LIMIT=store.CHAT_LIMIT, PERSON_LIMIT=store.PERSON_LIMIT)
 
 
 async def morning_summary(chat, cache):
@@ -228,11 +252,13 @@ async def lookup(cache, op, line, now):
             cache["live"] = await shared("live", live_source)
         limit = _limits.setdefault(loop, asyncio.Semaphore(5))
         async with limit, aiohttp.ClientSession(timeout=aiohttp.ClientTimeout(total=8)) as session:
-            result = ("⚪ Нет подтверждённых данных", None)
+            result = (tr("electricity.load"), None)
             if cache["live"]:
                 result = await schedule(session, op, line, now)
             if op in REGIONS:
                 result = await with_backup(session, op, line, now, result)
+        if not result[1]:
+            result = ("electricity.schedule" if cache["live"] else "electricity.load", None)
         # Результат доступен следующему запросу ещё до снятия задачи из _pending.
         recent[key] = (loop.time() + CACHE_SECONDS, now.date(), result)
         return result
@@ -247,12 +273,14 @@ async def lookup(cache, op, line, now):
     if key not in cache:
         cache[key] = await shared(key, load)
     text, data = cache[key]
-    if data and not text.startswith("⚪"):
+    if not data:
+        text = tr(text)
+    else:
         text = describe(data, now)
         if data.get("source") == "kolybude":
-            text += "\nИсточник · Коли буде"
+            text += tr("electricity.with_backup")
         elif not data["group"].get("today") and not text.startswith("⚪"):
-            text += "\n⚪ Нет графика на сегодня"
+            text += tr("electricity.with_backup_2")
     return text, data
 
 
@@ -263,7 +291,7 @@ async def render(chat, user, cache, *, compact=False, candidates=None, page=0, p
             return ""
         if chat < 0:
             return menu.card([], [], 0, 0, datetime.now(KYIV))
-        return "⚡ Выберите город или область, затем свою линию.", location_menu()
+        return tr("electricity.render"), location_menu()
     now = datetime.now(KYIV)
     page, last = menu.page_bounds(len(choices), page)
     offset = page * menu.PAGE_SIZE
@@ -274,42 +302,42 @@ async def render(chat, user, cache, *, compact=False, candidates=None, page=0, p
         try:
             return await asyncio.wait_for(request, SUMMARY_TIMEOUT) if compact else await request
         except (TimeoutError, ValueError, TypeError, AttributeError, KeyError):
-            return "⚪ График недоступен", None
+            return tr("electricity.schedule"), None
 
     results = await asyncio.gather(*(read_line(row) for row in requested))
     if candidates is not None:
         for row, (_, data) in zip(requested, results):
             if data:
                 key = row["city"]
-                candidates.append((key, CITIES[key][0], row["line"], data))
+                candidates.append((key, tr(CITIES[key][0]), row["line"], data))
     if compact:
-        lines = ["⚡ <b>Свет по графику</b> · /bot_svet"]
-        for row, (result, _) in zip(requested, results):
-            lines.append(f"{CITIES[row['city']][0]} {row['line']} · {brief_status(result)}")
+        lines = [tr("electricity.render_2")]
+        for row, (_, data) in zip(requested, results):
+            lines.append(f"{tr(CITIES[row['city']][0])} {row['line']} · {brief_status(data, now)}")
         return "\n".join(lines)
     if chat < 0:
         if poll:
             results = results[offset:offset + menu.PAGE_SIZE]
-        return menu.card(visible, [brief_status(item[0]) for item in results], page, last, now)
+        return menu.card(visible, [brief_status(item[1], now) for item in results], page, last, now)
     key, line = choices[0]["city"], choices[0]["line"]
-    city = CITIES[key][0]
+    city = tr(CITIES[key][0])
     result = results[0][0]
     if key == "ok" and result.startswith("⚪"):
-        result += " · Проверьте адрес в Сумыоблэнерго ↓"
-    rows = [f"⚡ По графику · {now:%d.%m %H:%M} (Киев)", f"{city} · {line}\n{result}"]
+        result += tr("electricity.render_3")
+    rows = [tr("electricity.render_4", now=now), f"{city} · {line}\n{result}"]
     kb = InlineKeyboardBuilder()
     kb.button(text=city, callback_data=f"sv:{key}")
     enabled = key not in await muted_cities(chat)
     icon = "🔔" if enabled else "🔕"
     kb.button(text=f"{icon} {city}", callback_data=f"sv:alert:{key}:{int(enabled)}")
-    rows.append("🔔 Изменения графика и за 30 мин до отключения · нажмите, чтобы изменить для всего чата.")
-    kb.button(text="Сменить город или область", callback_data="sv:locations")
-    kb.button(text="🔄 Обновить", callback_data="sv:refresh")
+    rows.append(tr("electricity.render_5"))
+    kb.button(text=tr("electricity.render_6"), callback_data="sv:locations")
+    kb.button(text=tr("electricity.render_7"), callback_data="sv:refresh")
     if key == "ok":
-        kb.button(text="Ахтырка · Сумыоблэнерго", url="https://www.soe.com.ua/consumers/shutdowns")
+        kb.button(text=tr("electricity.render_8"), url="https://www.soe.com.ua/consumers/shutdowns")
         kb.button(text="Без світла", url="https://bezsvitla.com.ua/sumska-oblast/ohtirka")
         kb.button(text="Коли буде", url="https://kolybude.com/ru/sumy/okhtyrka")
-    rows.append(f"Проверка каждые {POLL_MINUTES} мин. Возможны отклонения. Нажмите на город для смены линии.")
+    rows.append(tr("electricity.render_11", poll_minutes=POLL_MINUTES))
     return "\n\n".join(rows), kb.adjust(len(choices), len(choices), 1, 1, 2).as_markup()
 
 
@@ -341,7 +369,8 @@ async def update_card(bot, chat, user=None, message=None, source_id=None, cache=
                        ON CONFLICT(chat_id) DO UPDATE SET page=excluded.page""", chat, page)
         target = None if message is not None else (source_id or previous)
         candidates: list[tuple[str, str, str, dict]] = []
-        text, markup = await render(chat, owner, {} if cache is None else cache, candidates=candidates,
+        with language(await delivery_locale(chat)):
+            text, markup = await render(chat, owner, {} if cache is None else cache, candidates=candidates,
                                     page=page or 0, poll=user is None)
         if chat < 0 and user is None:
             if candidates:
@@ -424,20 +453,20 @@ async def refresh_cards(bot):
 
 
 @router.message(Command("bot_svet"))
-@router.message(F.text.casefold().in_({ELECTRICITY.casefold(), "бот свет", "бот світло", "bot svet"}))
+@router.message(F.text.casefold().in_({*(label.casefold() for label in variants(ELECTRICITY)), "бот свет", "бот світло", "bot svet"}))
 async def svet(message: Message, command: CommandObject | None = None):
     if message.from_user is None or message.sender_chat:
         return
     if command and command.args:
         args = command.args.lower().replace(",", ".").rsplit(maxsplit=1)
-        city = next((k for k, (name, _, _) in CITIES.items() if name.lower() == args[0]), None) if args else None
+        city = next((k for k, (name, _, _) in CITIES.items() if any(tr(name, locale=lang).lower() == args[0] for lang in ("ru", "uk"))), None) if args else None
         if len(args) != 2 or not city or args[1] not in available_lines(city):
             prefix = f"sm:{message.from_user.id}" if message.chat.id < 0 else "sv"
-            await message.answer("Выберите город или область, затем линию.", reply_markup=location_menu(prefix=prefix))
+            await message.answer(tr("electricity.svet"), reply_markup=location_menu(prefix=prefix))
             return
         status = await save(message.chat.id, message.from_user.id, city, args[1])
         if message.chat.id < 0 and status != store.PINNED:
-            await message.answer(status)
+            await message.answer(outcome(status))
             return
     await show(message, message.from_user.id)
 
@@ -445,7 +474,7 @@ async def svet(message: Message, command: CommandObject | None = None):
 @router.callback_query(F.data.startswith(("sv:", "sg:", "sm:")))
 async def choose(callback: CallbackQuery):
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     prefix, city, *args = callback.data.split(":")
     chat = callback.message.chat.id
@@ -454,13 +483,13 @@ async def choose(callback: CallbackQuery):
         await group_choice(callback, chat, user, prefix, city, args)
         return
     if prefix != "sv":
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     if city == "locations" and not args:
-        await callback.answer("Выберите город или область")
+        await callback.answer(tr("electricity.choose", locale=personal.get()))
         markup = location_menu(back=True)
     elif city in CITIES and not args:
-        await callback.answer(f"{CITIES[city][0]} · выберите линию")
+        await callback.answer(tr("electricity.choose_2", city=tr(CITIES[city][0]), locale=personal.get()))
         markup = line_menu(city)
     else:
         markup = None
@@ -476,8 +505,13 @@ async def choose(callback: CallbackQuery):
         muted = flag == "1"
         async with chat_lock(chat):
             await set_muted(chat, key, muted)
-        status = "выключены" if muted else "включены"
-        await callback.answer(f"{CITIES[key][0]} · уведомления {status} для чата")
+        status = tr("electricity.choose_3") if muted else tr("electricity.choose_4")
+        await callback.answer(tr(
+            "electricity.choose_5",
+            city=tr(CITIES[key][0]),
+            status=status,
+            locale=personal.get(),
+        ))
         db = await get_db()
         owner = await db.fetchval("SELECT user_id FROM ElectricityCard WHERE chat_id=$1", chat)
         await update_card(callback.bot, chat, owner or user, source_id=callback.message.message_id)
@@ -492,10 +526,10 @@ async def choose(callback: CallbackQuery):
         await update_card(callback.bot, chat, owner or user, source_id=callback.message.message_id)
         return
     if city not in CITIES or len(args) != 1 or args[0] not in available_lines(city):
-        await callback.answer("Неизвестная линия")
+        await callback.answer(tr("electricity.choose_6", locale=personal.get()))
         return
     await save(chat, user, city, args[0])
-    await callback.answer("Линия сохранена")
+    await callback.answer(tr("electricity.save", locale=personal.get()))
     await update_card(callback.bot, chat, user, source_id=callback.message.message_id)
 
 
@@ -508,10 +542,10 @@ def tomorrow_details(data, now):
             if start.date() != day or end <= start or slot["kind"] not in STATUS:
                 return ""
             if slot["kind"] != "on":
-                periods.append(f"{STATUS[slot['kind']]} · {start:%H:%M}–{end:%H:%M}")
+                periods.append(f"{tr(STATUS[slot['kind']])} · {start:%H:%M}–{end:%H:%M}")
     except (ValueError, KeyError, TypeError, AttributeError):
         return ""
-    return f"\n\nЗавтра · {day:%d.%m}\n" + ("\n".join(periods) or "Отключений по графику нет")
+    return tr("electricity.tomorrow_details", day=day) + ("\n".join(periods) or tr("electricity.tomorrow_details_2"))
 
 
 async def group_choice(callback, chat, user, prefix, action, args):
@@ -519,7 +553,7 @@ async def group_choice(callback, chat, user, prefix, action, args):
         await public_choice(callback, chat, user, action, args)
         return
     if prefix != "sm" or action != str(user) or not args:
-        await callback.answer("Откройте своё меню через /bot_svet")
+        await callback.answer(tr("electricity.group_choice", locale=personal.get()))
         return
     await personal_choice(callback, chat, user, args)
 
@@ -532,16 +566,16 @@ def valid_page(value):
 
 async def public_choice(callback, chat, user, action, args):
     msg = callback.message
-    personal = f"sm:{user}"
+    prefix = f"sm:{user}"
     db = await get_db()
     current = await db.fetchval("SELECT message_id FROM ElectricityCard WHERE chat_id=$1", chat)
     if current != msg.message_id:
-        await callback.answer("Откройте актуальную карточку /bot_svet")
+        await callback.answer(tr("electricity.public_choice", locale=personal.get()))
         return
     if action == "add":
         await callback.answer()
-        await msg.answer("Выберите город или область, затем линию.",
-                         reply_markup=location_menu(prefix=personal))
+        await msg.answer(tr("electricity.svet"),
+                         reply_markup=location_menu(prefix=prefix))
         return
     if action == "manage":
         await callback.answer()
@@ -563,7 +597,7 @@ async def public_choice(callback, chat, user, action, args):
                     result += tomorrow_details(data, now)
                 await msg.answer(f"⚡ {menu.label(row)}\n{result}")
                 return
-    await callback.answer(store.STALE)
+    await callback.answer(outcome(store.STALE))
 
 
 def confirmed(message, data):
@@ -575,18 +609,21 @@ def confirmed(message, data):
 
 async def personal_choice(callback, chat, user, args):
     msg = callback.message
-    personal = f"sm:{user}"
+    prefix = f"sm:{user}"
     action, *args = args
     if action == "locations" or (action in CITIES and not args):
         await callback.answer()
         if action == "locations":
-            text, kb = "Выберите город или область.", location_menu(prefix=personal)
+            text, kb = tr("electricity.personal_choice"), location_menu(prefix=prefix)
         else:
-            text, kb = f"{CITIES[action][0]} · выберите очередь", line_menu(action, personal)
+            text, kb = tr(
+                "electricity.personal_choice_2",
+                city=tr(CITIES[action][0]),
+            ), line_menu(action, prefix)
         await msg.edit_text(text, reply_markup=kb)
         return
     if len(args) != 1:
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     value = args[0]
     rows = await store.queues(chat, user)
@@ -604,7 +641,7 @@ async def personal_choice(callback, chat, user, args):
         rows = await store.queues(chat, user)
         row = next((q for q in rows if q["city"] == city and q["line"] == line), None)
     elif not row:
-        await callback.answer(store.STALE)
+        await callback.answer(outcome(store.STALE))
         return
     elif action == "confirm" and await store.owner(chat, user):
         await callback.answer()
@@ -612,7 +649,7 @@ async def personal_choice(callback, chat, user, args):
         await msg.edit_text(text, reply_markup=kb)
         return
     elif action == "delete" and not confirmed(msg, callback.data):
-        await callback.answer("Сначала подтвердите удаление через меню")
+        await callback.answer(tr("electricity.personal_choice_3", locale=personal.get()))
         return
     elif action != "select":
         status = await store.modify(chat, user, value, action)
@@ -622,7 +659,7 @@ async def personal_choice(callback, chat, user, args):
         row = next((q for q in rows if (q["city"], q["line"]) == pair), None)
         if action == "unpin":
             row = None
-    await callback.answer(status)
+    await callback.answer(outcome(status) if status else None)
     if row:
         text, kb = menu.settings(row, user, await store.owner(chat, user))
     else:

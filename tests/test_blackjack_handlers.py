@@ -43,8 +43,12 @@ async def test_round_through_real_router(monkeypatch, entry):
     event = message(1) if entry == "message" else click("game:blackjack")
     try:
         await router.propagate_event(entry, event, blackjack=service, bot=AsyncMock())
-        for data in ("bj:stake:100", "bj:double", "bj:stand"):
-            await router.propagate_event("callback_query", click(data), blackjack=service)
+        await router.propagate_event("callback_query", click("bj:stake:100"), blackjack=service)
+        buttons = edit.await_args.kwargs["reply_markup"].inline_keyboard
+        double = buttons[1][0].callback_data
+        assert double.startswith("bj:double:")
+        await router.propagate_event("callback_query", click(double), blackjack=service)
+        await router.propagate_event("callback_query", click(double), blackjack=service)
         store.update_blackjack_balance.assert_awaited_once_with(-1, 7, 200, "win")
         assert "700" in edit.await_args.args[0]
         assert not service.sessions
@@ -89,12 +93,12 @@ def test_blackjack_can_double_requires_2x_stake():
     """Кнопка удвоения не показывается, если баланс < stake * 2."""
     from app.services.games.blackjack.views import _action_kb
     # can_double=True → кнопка есть
-    kb = _action_kb(can_double=True)
+    kb = _action_kb(can_double=True, revision="abcd1234abcd1234")
     texts = [btn.text for row in kb.inline_keyboard for btn in row]
     assert any("Удвоить" in t for t in texts)
 
     # can_double=False → кнопки нет
-    kb = _action_kb(can_double=False)
+    kb = _action_kb(can_double=False, revision="abcd1234abcd1234")
     texts = [btn.text for row in kb.inline_keyboard for btn in row]
     assert not any("Удвоить" in t for t in texts)
 

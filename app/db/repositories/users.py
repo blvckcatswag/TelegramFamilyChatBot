@@ -2,6 +2,7 @@ from datetime import datetime
 
 from app.db import database
 from app.db.repositories._rows import optional_record, record
+from app.db.repositories.locales import user_locale
 from app.models.identity import User
 
 
@@ -78,6 +79,11 @@ async def assign_owner(chat_id: int, target_id: int, *, actor_id: int | None = N
         await conn.execute(
             """UPDATE "User" SET role=CASE WHEN user_id=$2 THEN 'owner' ELSE 'user' END
                WHERE chat_id=$1 AND (role='owner' OR user_id=$2)""", chat_id, target_id)
+        if not owners:
+            await conn.execute(
+                "UPDATE Settings SET locale=$2 WHERE chat_id=$1 AND locale IS NULL",
+                chat_id, await user_locale(target_id, conn=conn),
+            )
         await conn.execute("UPDATE Chat SET owner_user_id=$2 WHERE chat_id=$1", chat_id, target_id)
         return True
 

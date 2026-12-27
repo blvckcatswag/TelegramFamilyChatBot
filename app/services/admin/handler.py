@@ -1,29 +1,19 @@
-from aiogram import Router, Bot
-from aiogram.exceptions import TelegramAPIError
 from html import escape
-from aiogram.filters import Command
-from aiogram.types import Message, ChatMemberUpdated
-from aiogram.filters import ChatMemberUpdatedFilter, IS_NOT_MEMBER, IS_MEMBER
 
-from app.services.access import AccessPolicy
+from aiogram import Bot, Router
+from aiogram.exceptions import TelegramAPIError
+from aiogram.filters import IS_MEMBER, IS_NOT_MEMBER, ChatMemberUpdatedFilter, Command
+from aiogram.types import ChatMemberUpdated, Message
+
 from app.db.repositories import chats as chats_repo
 from app.db.repositories import settings as settings_repo
 from app.db.repositories import users as users_repo
+from app.db.repositories.locales import delivery_locale, user_locale
+from app.i18n import tr
+from app.services.access import AccessPolicy
 
 router = Router()
 
-WELCOME_MESSAGE = (
-    "🤖 <b>Family Chat Bot добавлен!</b>\n\n"
-    "Привет! Я семейный бот с играми, напоминаниями и многим другим.\n\n"
-    "<b>Что я умею:</b>\n"
-    "🎮 Мини-игры: кактус, кот, дуэли, рулетка\n"
-    "📅 Напоминания\n"
-    "⛅ Утренняя погода\n"
-    "🎂 Дни рождения\n"
-    "🏆 Ежемесячные награды\n\n"
-    "❗ <b>Важно:</b> для мута в играх выдайте боту права администратора.\n\n"
-    "👉 Отправь /start для личной клавиатуры или /help для списка команд."
-)
 
 
 # ──────────────────── Auto-registration on bot added to chat ────────────────────
@@ -49,11 +39,20 @@ async def on_bot_added(event: ChatMemberUpdated, bot: Bot):
         admins = []
     creator = next((member.user for member in admins if member.status == "creator"), None)
     if creator:
-        await users_repo.get_or_create_user(creator.id, chat_id, creator.username, creator.first_name)
+        await users_repo.get_or_create_user(creator.id, chat_id, creator.username, creator.first_name,
+                                            language_code=getattr(creator, "language_code", None))
+        code = getattr(creator, "language_code", None)
+        if creator.id == adder_id:
+            code = event.from_user.language_code or code
+        if code:
+            await user_locale(creator.id, code, remember=True)
         await users_repo.assign_owner(chat_id, creator.id)
 
     try:
-        await bot.send_message(chat_id, WELCOME_MESSAGE, parse_mode="HTML")
+        await bot.send_message(chat_id, tr(
+            "admin.welcome_message",
+            locale=await delivery_locale(chat_id),
+        ), parse_mode="HTML")
     except Exception:
         pass
 
@@ -73,16 +72,16 @@ async def cmd_transfer_owner(message: Message, access: AccessPolicy):
     user_id = message.from_user.id
 
     if not await access.can_manage_chat(user_id, chat_id):
-        await message.answer("⛔ Только для OWNER!")
+        await message.answer(tr("admin.cmd_transfer_owner"))
         return
 
     if not message.reply_to_message or not message.reply_to_message.from_user:
-        await message.answer("Ответь на сообщение нового OWNER")
+        await message.answer(tr("admin.cmd_transfer_owner_2"))
         return
 
     new_owner = message.reply_to_message.from_user
     if new_owner.is_bot or message.reply_to_message.sender_chat:
-        await message.answer("Выберите пользователя, а не бота или канал.")
+        await message.answer(tr("admin.cmd_transfer_owner_3"))
         return
     await users_repo.get_or_create_user(
         new_owner.id, chat_id, new_owner.username, new_owner.first_name,
@@ -93,9 +92,9 @@ async def cmd_transfer_owner(message: Message, access: AccessPolicy):
     if not await users_repo.assign_owner(
         chat_id, new_owner.id, actor_id=user_id, override=access.is_superadmin(user_id),
     ):
-        await message.answer("Не удалось передать права. Проверьте текущего владельца.")
+        await message.answer(tr("admin.cmd_transfer_owner_4"))
         return
-    await message.answer(f"✅ OWNER передан {escape(new_owner.first_name)}!")
+    await message.answer(tr("admin.cmd_transfer_owner_5", new_owner=escape(new_owner.first_name)))
 
 
 # ──────────────────── SUPERADMIN commands ────────────────────
@@ -111,10 +110,12 @@ async def cmd_admin_stats(message: Message, access: AccessPolicy):
     user_count = await users_repo.get_user_count()
 
     await message.answer(
-        f"📊 <b>SUPERADMIN Статистика</b>\n\n"
-        f"💬 Чатов всего: {chat_count['total']}\n"
-        f"✅ Активных: {chat_count['active']}\n"
-        f"👥 Пользователей: {user_count}",
+        tr(
+            "admin.cmd_admin_stats",
+            total_chats=chat_count['total'],
+            active_chats=chat_count['active'],
+            user_count=user_count,
+        ),
         parse_mode="HTML",
     )
 
@@ -128,7 +129,7 @@ async def cmd_admin_broadcast(message: Message, bot: Bot, access: AccessPolicy):
 
     args = message.text.split(maxsplit=1)
     if len(args) < 2:
-        await message.answer("Использование: /admin_broadcast текст")
+        await message.answer(tr("admin.cmd_admin_broadcast"))
         return
 
     text = args[1]
@@ -138,12 +139,16 @@ async def cmd_admin_broadcast(message: Message, bot: Bot, access: AccessPolicy):
 
     for chat in chats:
         try:
-            await bot.send_message(chat["chat_id"], f"📢 <b>Объявление</b>\n\n{text}", parse_mode="HTML")
+            await bot.send_message(chat["chat_id"], tr(
+                "admin.cmd_admin_broadcast_2",
+                text=text,
+                locale=await delivery_locale(chat["chat_id"]),
+            ), parse_mode="HTML")
             sent += 1
         except Exception:
             failed += 1
 
-    await message.answer(f"✅ Отправлено: {sent}, Ошибок: {failed}")
+    await message.answer(tr("admin.cmd_admin_broadcast_3", sent=sent, failed=failed))
 
 
 @router.message(Command("admin_ban"))
@@ -155,17 +160,17 @@ async def cmd_admin_ban(message: Message, access: AccessPolicy):
 
     args = message.text.split()
     if len(args) < 2:
-        await message.answer("Использование: /admin_ban chat_id")
+        await message.answer(tr("admin.cmd_admin_ban"))
         return
 
     try:
         target_chat_id = int(args[1])
     except ValueError:
-        await message.answer("❌ Неверный chat_id")
+        await message.answer(tr("admin.cmd_admin_ban_2"))
         return
 
     await chats_repo.set_chat_banned(target_chat_id, True)
-    await message.answer(f"⛔ Чат {target_chat_id} заблокирован.")
+    await message.answer(tr("admin.cmd_admin_ban_3", target_chat_id=target_chat_id))
 
 
 @router.message(Command("admin_unban"))
@@ -177,17 +182,17 @@ async def cmd_admin_unban(message: Message, access: AccessPolicy):
 
     args = message.text.split()
     if len(args) < 2:
-        await message.answer("Использование: /admin_unban chat_id")
+        await message.answer(tr("admin.cmd_admin_unban"))
         return
 
     try:
         target_chat_id = int(args[1])
     except ValueError:
-        await message.answer("❌ Неверный chat_id")
+        await message.answer(tr("admin.cmd_admin_ban_2"))
         return
 
     await chats_repo.set_chat_banned(target_chat_id, False)
-    await message.answer(f"✅ Чат {target_chat_id} разблокирован.")
+    await message.answer(tr("admin.cmd_admin_unban_2", target_chat_id=target_chat_id))
 
 
 @router.message(Command("admin_chat"))
@@ -199,29 +204,32 @@ async def cmd_admin_chat(message: Message, access: AccessPolicy):
 
     args = message.text.split()
     if len(args) < 2:
-        await message.answer("Использование: /admin_chat chat_id")
+        await message.answer(tr("admin.cmd_admin_chat"))
         return
 
     try:
         target_chat_id = int(args[1])
     except ValueError:
-        await message.answer("❌ Неверный chat_id")
+        await message.answer(tr("admin.cmd_admin_ban_2"))
         return
 
     chat = await chats_repo.get_chat_summary(target_chat_id)
     if not chat:
-        await message.answer("❌ Чат не найден.")
+        await message.answer(tr("admin.cmd_admin_chat_2"))
         return
 
     settings = await settings_repo.get_settings(target_chat_id)
 
     text = (
-        f"💬 <b>Чат: {escape(chat.get('title') or 'N/A')}</b>\n"
-        f"ID: {target_chat_id}\n"
-        f"Активен: {'Yes' if chat.get('is_active') else 'No'}\n"
-        f"Забанен: {'Yes' if chat.get('is_banned') else 'No'}\n"
-        f"Пользователей: {chat['user_count']}\n"
-        f"Погода: {'On' if settings.get('weather_enabled') else 'Off'}\n"
-        f"Игры: {'On' if settings.get('games_enabled') else 'Off'}"
+        tr(
+            "admin.cmd_admin_chat_3",
+            title=escape(chat.get('title') or 'N/A'),
+            target_chat_id=target_chat_id,
+            active=tr("core.yes") if chat.get('is_active') else tr("core.no"),
+            banned=tr("core.yes") if chat.get('is_banned') else tr("core.no"),
+            user_count=chat['user_count'],
+            weather=tr("core.yes") if settings.get('weather_enabled') else tr("core.no"),
+            games=tr("core.yes") if settings.get('games_enabled') else tr("core.no"),
+        )
     )
     await message.answer(text, parse_mode="HTML")

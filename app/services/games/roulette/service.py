@@ -1,4 +1,6 @@
 """Coordinate Telegram and timer events without holding database locks across network I/O."""
+from app.i18n import language, personal, tr
+from app.db.repositories.locales import delivery_locale
 import asyncio
 import json
 from html import escape
@@ -58,18 +60,18 @@ class RouletteService:
         """Command creates or joins, menu joins or shows help, game button only joins."""
         async with self._lock(chat):
             if not (await settings.get_settings(chat)).get("games_enabled"):
-                return "🎮 Игры отключены."
+                return tr("games.roulette.service.enter", locale=personal.get())
             row = await repo.get_active_roulette(chat)
             if message_id is not None and (not row or row["msg_id"] != message_id):
-                return "🔫 Эта игра уже закончилась."
+                return tr("games.roulette.service.enter_2", locale=personal.get())
             player: Player = {"id": user, "name": name}
             if not row:
                 if not create:
                     return None
                 remaining = _check_cooldown_sync(await repo.get_last_roulette_time(chat, user))
                 if remaining:
-                    return f"🔫 Кулдаун! Подожди {remaining} мин."
-                sent = await self.bot.send_message(chat, "🔫 Запускаю...")
+                    return tr("games.roulette.service.enter_3", locale=personal.get(), remaining=remaining)
+                sent = await self.bot.send_message(chat, tr("games.roulette.service.enter_4"))
                 await repo.create_active_roulette(chat, sent.message_id, json.dumps([player]))
                 lobby = Lobby(chat_id=chat, msg_id=sent.message_id, players=[player])
                 self.timers.schedule_roulette_collect(chat, COLLECT_TIMEOUT)
@@ -78,10 +80,10 @@ class RouletteService:
 
             game = engine._parse_game(row)
             if game["phase"] != "collecting":
-                return "🔫 Рулетка уже в процессе, подожди следующего раунда."
+                return tr("games.roulette.service.enter_5", locale=personal.get())
             players = game["players"]
             if any(p["id"] == user for p in players):
-                return "🔫 Ты уже в игре, жди остальных!"
+                return tr("games.roulette.service.enter_6", locale=personal.get())
             players.append(player)
             if len(players) >= cfg.ROULETTE_MAX_PLAYERS:
                 engine.start(game)
@@ -90,7 +92,7 @@ class RouletteService:
             else:
                 await repo.update_active_roulette(chat, players=json.dumps(players))
                 await self._display(game, _collecting_text(game), _join_kb())
-            return "✅ Ты в игре!"
+            return tr("games.roulette.service.enter_7", locale=personal.get())
 
     async def _commit(self, game: Round):
         chat = game["chat_id"]
@@ -106,7 +108,8 @@ class RouletteService:
         await self.show_turn(game, TURN_TIMEOUT)
 
     async def show_turn(self, game: Round, seconds: int):
-        await self._display(game, _playing_text(game), _shoot_kb(engine.turn_id(game)))
+        with language(await delivery_locale(game["chat_id"])):
+            await self._display(game, _playing_text(game), _shoot_kb(engine.turn_id(game)))
         self.timers.schedule_roulette_turn(game["chat_id"], seconds, timer_token(game))
 
     async def finish(self, game: Round):
@@ -116,55 +119,58 @@ class RouletteService:
         if not await repo.complete_round(chat, game["msg_id"], participants, loser_id):
             return
         self.timers.cancel_roulette_job(chat, "turn")
-        text = _final_text(game)
-        loser = next((p for p in game["players"] if p["id"] == loser_id), None)
-        if loser:
-            text += "\n" + await _apply_mute(self.bot, chat, loser)
-        await _edit_or_send(self.bot, chat, game["msg_id"], text)
+        with language(await delivery_locale(chat)):
+            text = _final_text(game)
+            loser = next((p for p in game["players"] if p["id"] == loser_id), None)
+            if loser:
+                text += "\n" + await _apply_mute(self.bot, chat, loser)
+            await _edit_or_send(self.bot, chat, game["msg_id"], text)
 
     async def collect_timeout(self, chat: int):
-        async with self._lock(chat):
-            row = await repo.get_active_roulette(chat)
-            if not row or row["phase"] != "collecting":
-                return
-            game = engine._parse_game(row)
-            if not game["players"]:
-                await repo.delete_active_roulette(chat)
-                await _edit_or_send(self.bot, chat, game["msg_id"], "🔫 Никто не присоединился. Игра отменена.")
-                return
-            engine.start(game)
-            if len(game["players"]) == 1:
-                name = escape(game["players"][0]["name"])
-                await _edit_msg(self.bot, chat, game["msg_id"],
-                                f"🎰 <b>Соло-рулетка!</b>\n\n🔫 {name} крутит барабан... 🫣")
-                await asyncio.sleep(SOLO_SHOOT_DELAY)
-                engine.shoot(game, solo=True)
-            await self._commit(game)
+        with language(await delivery_locale(chat)):
+            async with self._lock(chat):
+                row = await repo.get_active_roulette(chat)
+                if not row or row["phase"] != "collecting":
+                    return
+                game = engine._parse_game(row)
+                if not game["players"]:
+                    await repo.delete_active_roulette(chat)
+                    await _edit_or_send(self.bot, chat, game["msg_id"], tr("games.roulette.service.collect_timeout"))
+                    return
+                engine.start(game)
+                if len(game["players"]) == 1:
+                    name = escape(game["players"][0]["name"])
+                    await _edit_msg(self.bot, chat, game["msg_id"],
+                                    tr("games.roulette.service.collect_timeout_2", name=name))
+                    await asyncio.sleep(SOLO_SHOOT_DELAY)
+                    engine.shoot(game, solo=True)
+                await self._commit(game)
 
     async def turn_timeout(self, chat: int, token: str | None = None):
-        async with self._lock(chat):
-            row = await repo.get_active_roulette(chat)
-            if not row or row["phase"] != "playing":
-                return
-            game = engine._parse_game(row)
-            if token is not None and token != timer_token(game):
-                return
-            engine.miss_turn(game)
-            await self._commit(game)
+        with language(await delivery_locale(chat)):
+            async with self._lock(chat):
+                row = await repo.get_active_roulette(chat)
+                if not row or row["phase"] != "playing":
+                    return
+                game = engine._parse_game(row)
+                if token is not None and token != timer_token(game):
+                    return
+                engine.miss_turn(game)
+                await self._commit(game)
 
     async def shoot(self, chat: int, user: int, message_id: int, turn: str) -> str | None:
         async with self._lock(chat):
             row = await repo.get_active_roulette(chat)
             if not row or row["phase"] != "playing" or row["msg_id"] != message_id:
-                return "🔫 Эта игра уже закончилась."
+                return tr("games.roulette.service.enter_2", locale=personal.get())
             game = engine._parse_game(row)
             if turn != engine.turn_id(game):
-                return "🔫 Этот ход уже завершён."
+                return tr("games.roulette.service.shoot", locale=personal.get())
             player = engine._current_player(game)
             if not player or user != player["id"]:
-                return "Не твоя очередь, подожди 😏"
+                return tr("games.roulette.service.shoot_2", locale=personal.get())
             # Keep the existing timer until commit. Its token cannot consume the next turn.
-            suspense = _playing_text(game).replace("ТВОЙ ХОД", "тянет курок... 🥶")
+            suspense = _playing_text(game, suspense=True)
             await _edit_msg(self.bot, chat, message_id, suspense)
             await asyncio.sleep(SHOOT_DELAY)
             engine.shoot(game)

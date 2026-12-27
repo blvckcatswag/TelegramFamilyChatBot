@@ -26,7 +26,7 @@ async def test_postgres_award_bounds(monkeypatch, month):
                          datetime(*end, 1, tzinfo=KYIV_TZ))] * 2
 
 
-async def test_weekly_forbidden_skips_only_removed_chat(monkeypatch):
+async def test_weekly_forbidden_skips_only_removed_chat(monkeypatch, integration_db):
     bot = AsyncMock()
     monkeypatch.setattr(repo.chats, "get_all_active_chats", AsyncMock(
         return_value=[{"chat_id": -1}, {"chat_id": -2}]))

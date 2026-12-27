@@ -245,6 +245,20 @@ async def init_db(url: str | None = None) -> None:
     else:
         await _init_sqlite(_db)
 
+    await _db.execute(
+        """CREATE TABLE IF NOT EXISTS UserLocale (
+            user_id BIGINT PRIMARY KEY,
+            locale TEXT CHECK(locale IN ('ru','uk')),
+            telegram_locale TEXT CHECK(telegram_locale IN ('ru','uk'))
+        )"""
+    )
+    # NULL только для новых групп, пока не назначен первый владелец.
+    if _db.is_postgres or not await _db.fetchval(
+        "SELECT 1 FROM pragma_table_info('Settings') WHERE name='locale'"
+    ):
+        guard = "IF NOT EXISTS " if _db.is_postgres else ""
+        await _db.execute(f"ALTER TABLE Settings ADD COLUMN {guard}locale TEXT DEFAULT 'ru'")
+
     # У старых профилей нет истории выдачи стартовых кредитов, считаем старт обычным.
     if _db.is_postgres:
         await _db.execute(

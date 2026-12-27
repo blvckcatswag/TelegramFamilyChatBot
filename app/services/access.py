@@ -23,6 +23,9 @@ class AccessPolicy:
     def is_superadmin(self, user_id: int) -> bool:
         return self.superadmin_id > 0 and user_id == self.superadmin_id
 
+    async def owns_group(self, user_id: int, chat_id: int) -> bool:
+        return chat_id < 0 and await self.roles.get_user_role(user_id, chat_id) == "owner"
+
     async def can_manage_chat(self, user_id: int, chat_id: int) -> bool:
         # Never cache ownership across updates: it may change during a form.
         if self.is_superadmin(user_id):

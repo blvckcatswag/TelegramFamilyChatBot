@@ -9,7 +9,8 @@ from aiogram.types import (
     LabeledPrice, Message, PreCheckoutQuery,
 )
 
-from app.texts.core import BUTTON_UNAVAILABLE
+from app.db.repositories.locales import delivery_locale
+from app.i18n import personal, tr
 from app.utils.helpers import accessible_message
 from app.config import settings as cfg
 from app.bot.keyboards.reply import answer_menu, kb_start
@@ -33,33 +34,29 @@ def _donate_kb() -> InlineKeyboardMarkup:
         InlineKeyboardButton(text=f"{a} ⭐", callback_data=f"donate:stars:{a}")
         for a in STARS_OPTIONS[3:]
     ]
-    row2.append(InlineKeyboardButton(text="✏️ Своя сумма", callback_data="donate:stars:custom"))
+    row2.append(InlineKeyboardButton(text=tr("donate.donate_kb"), callback_data="donate:stars:custom"))
     return InlineKeyboardMarkup(inline_keyboard=[
         row1,
         row2,
-        [InlineKeyboardButton(text="🪙 Крипта", callback_data="donate:crypto")],
+        [InlineKeyboardButton(text=tr("donate.donate_kb_2"), callback_data="donate:crypto")],
     ])
 
 
 async def _send_stars_invoice(chat_id: int, amount: int, bot) -> None:
     await bot.send_invoice(
         chat_id=chat_id,
-        title="Поддержать разработчика",
-        description=f"Добровольный донат {amount} ⭐. Не хочешь — не донать, бот работает бесплатно.",
+        title=tr("donate.send_stars_invoice"),
+        description=tr("donate.send_stars_invoice_2", amount=amount),
         payload=f"donation_{amount}",
         provider_token="",
         currency="XTR",
-        prices=[LabeledPrice(label="Донат", amount=amount)],
+        prices=[LabeledPrice(label=tr("donate.send_stars_invoice_3"), amount=amount)],
     )
 
 
 async def cmd_donate(message: Message) -> None:
     await message.answer(
-        "💝 <b>Поддержать разработчика</b>\n\n"
-        "Бот написан на свои деньги и работает бесплатно.\n"
-        "Если хочешь сказать спасибо — можно задонатить звёздами или крипто.\n"
-        "Не хочешь — всё равно спасибо что пользуешься.\n\n"
-        "Выбери способ:",
+        tr("donate.cmd_donate"),
         reply_markup=_donate_kb(),
         parse_mode="HTML",
     )
@@ -73,7 +70,7 @@ async def cmd_donate_command(message: Message) -> None:
 @router.callback_query(F.data.regexp(r"^donate:stars:\d+$"))
 async def cb_donate_stars(callback: CallbackQuery) -> None:
     if not callback.data or not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     amount = int(callback.data.split(":")[2])
     await _send_stars_invoice(callback.message.chat.id, amount, callback.bot)
@@ -83,21 +80,21 @@ async def cb_donate_stars(callback: CallbackQuery) -> None:
 @router.callback_query(F.data == "donate:stars:custom")
 async def cb_donate_custom(callback: CallbackQuery, state: FSMContext) -> None:
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     await state.set_state(DonateForm.waiting_custom_amount)
-    await callback.message.answer("✏️ Напиши сколько звёзд хочешь задонатить (от 1 до 2500):")
+    await callback.message.answer(tr("donate.cb_donate_custom"))
     await callback.answer()
 
 
 @router.message(DonateForm.waiting_custom_amount)
 async def process_custom_amount(message: Message, state: FSMContext) -> None:
     if not message.text or not message.text.strip().isdigit():
-        await message.answer("❌ Напиши просто число, например: 150")
+        await message.answer(tr("donate.process_custom_amount"))
         return
     amount = int(message.text.strip())
     if not (1 <= amount <= 2500):
-        await message.answer("❌ Сумма должна быть от 1 до 2500 звёзд.")
+        await message.answer(tr("donate.process_custom_amount_2"))
         return
     await state.clear()
     await _send_stars_invoice(message.chat.id, amount, message.bot)
@@ -106,13 +103,10 @@ async def process_custom_amount(message: Message, state: FSMContext) -> None:
 @router.callback_query(F.data == "donate:crypto")
 async def cb_donate_crypto(callback: CallbackQuery) -> None:
     if not accessible_message(callback.message):
-        await callback.answer(BUTTON_UNAVAILABLE)
+        await callback.answer(tr("core.unavailable", locale=personal.get()))
         return
     await callback.message.answer(
-        "🪙 <b>Крипто-адреса для доната</b>\n\n"
-        f"<b>USDT TRC20:</b>\n<code>{cfg.CRYPTO_USDT_TRC20}</code>\n\n"
-        f"<b>TON:</b>\n<code>{cfg.CRYPTO_TON}</code>\n\n"
-        "Нажми на адрес чтобы скопировать, переведи через свой кошелёк.",
+        tr("donate.cb_donate_crypto", usdt_address=cfg.CRYPTO_USDT_TRC20, ton_address=cfg.CRYPTO_TON),
         parse_mode="HTML",
     )
     await callback.answer()
@@ -132,7 +126,7 @@ async def on_successful_payment(message: Message) -> None:
 
     await answer_menu(
         message,
-        f"🙏 Спасибо за {stars} ⭐! Это очень приятно и помогает.",
+        tr("donate.on_successful_payment", stars=stars),
         reply_markup=kb_start(),
     )
 
@@ -142,7 +136,13 @@ async def on_successful_payment(message: Message) -> None:
         try:
             await message.bot.send_message(
                 cfg.SUPERADMIN_ID,
-                f"⭐ <b>Новый донат!</b>\n\nОт: {user_info} ({user.id})\nСумма: {stars} звёзд",
+                tr(
+                    "donate.on_successful_payment_2",
+                    locale=await delivery_locale(cfg.SUPERADMIN_ID),
+                    user_info=user_info,
+                    user_id=user.id,
+                    stars=stars,
+                ),
                 parse_mode="HTML",
             )
         except Exception:

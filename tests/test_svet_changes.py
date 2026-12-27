@@ -23,7 +23,7 @@ PAGE = """<script>{"region":"sumy","queue":"5.1"}</script>
 def test_sumy():
     data = parse_sumy(PAGE, "5.1", NOW)
     assert power.daily_totals(data["group"], NOW) == (960, 480, 0)
-    assert power.brief_status(power.describe(data, NOW)) == "🔴 Включение в 14:00"
+    assert power.brief_status(data, NOW) == "🔴 Включение в 14:00"
     assert parse_sumy(PAGE, "3.1", NOW) is None
     assert parse_sumy(PAGE, "5.1", NOW + timedelta(hours=1)) is None
     assert parse_sumy(PAGE, "5.1", NOW + timedelta(days=1)) is None
@@ -109,7 +109,7 @@ async def test_personal_consent_and_delivery_after_restart(integration_db):
     for user in (11, 12):
         await store.pin(-1, user, "pl", "1.1")
     version = (await store.queues(-1))[0]["version"]
-    assert "/start" in await store.modify(-1, 11, version, "mywarning2")
+    assert "/start" in power.outcome(await store.modify(-1, 11, version, "mywarning2"))
     assert (await store.queues(-1, 11))[0]["personal_warning"] == 0
     await store.started(11)
     await store.started(12)

@@ -1,3 +1,6 @@
+from app.i18n import game as phrase, tr
+from app.models.roulette import Shot
+from app.texts.roulette import ROULETTE_DEATH, ROULETTE_SURVIVE
 import logging
 from html import escape
 
@@ -13,13 +16,13 @@ logger = logging.getLogger(__name__)
 
 def _join_kb() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🔫 Я участвую", callback_data="roulette:join"),
+        InlineKeyboardButton(text=tr("games.roulette.views.join_kb"), callback_data="roulette:join"),
     ]])
 
 
 def _shoot_kb(turn: str) -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(inline_keyboard=[[
-        InlineKeyboardButton(text="🔫 Нажать курок", callback_data=f"roulette:shoot:{turn}"),
+        InlineKeyboardButton(text=tr("games.roulette.views.shoot_kb"), callback_data=f"roulette:shoot:{turn}"),
     ]])
 
 
@@ -31,27 +34,40 @@ def _collecting_text(game: Lobby) -> str:
         f"  {i + 1}. {escape(p['name'])}" for i, p in enumerate(players)
     )
     return (
-        f"🔫 <b>Русская рулетка!</b>\n\n"
-        f"Барабан на 6 позиций, 1 патрон.\n"
-        f"⏳ 1 минута на сбор!\n\n"
-        f"<b>Участники ({len(players)}):</b>\n{plist}"
+        tr("games.roulette.views.collecting_text", len_players=len(players), plist=plist)
     )
 
 
-def _playing_text(game: Round) -> str:
-    lines = [f"🎰 <b>Русская рулетка</b> | Выстрел {game['shot_count'] + 1} из 6\n"]
+def _result(shot: str | Shot) -> str:
+    if isinstance(shot, str):
+        return shot  # История партий, начатых до обновления.
+    name = escape(shot["name"])
+    if shot["kind"] == "miss":
+        return tr("games.roulette.engine.miss_turn", player=name)
+    if shot["kind"] == "death":
+        return phrase(ROULETTE_DEATH).format(name=name)
+    prefix = "" if shot["kind"] == "solo" else "✅ "
+    return prefix + phrase(ROULETTE_SURVIVE[shot["variant"]]).format(name=name)
+
+
+def _playing_text(game: Round, *, suspense: bool = False) -> str:
+    lines = [tr("games.roulette.views.playing_text", shot_number=game['shot_count'] + 1)]
     for r in game["results"]:
-        lines.append(r)
+        lines.append(_result(r))
     cp = _current_player(game)
     if cp and game["phase"] == "playing":
-        lines.append(f"\n🔫 <b>{escape(cp['name'])}</b> — ТВОЙ ХОД")
+        lines.append(tr(
+            "games.roulette.views.playing_text_2",
+            current_player=escape(cp['name']),
+            action=tr("games.roulette.service.shoot_4" if suspense else "games.roulette.service.shoot_3"),
+        ))
     return "\n".join(lines)
 
 
 def _final_text(game: Round) -> str:
-    lines = ["🎰 <b>Русская рулетка — ФИНАЛ</b>\n"]
+    lines = [tr("games.roulette.views.final_text")]
     for r in game["results"]:
-        lines.append(r)
+        lines.append(_result(r))
     return "\n".join(lines)
 
 

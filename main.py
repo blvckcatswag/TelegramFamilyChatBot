@@ -1,3 +1,4 @@
+from app.i18n import language, tr
 import asyncio
 from functools import partial
 import os
@@ -126,32 +127,37 @@ if cfg.SENTRY_DSN:
     )
     logger.info("Sentry initialized.")
 
-BOT_COMMANDS = [
-    BotCommand(command="menu", description="Главное меню"),
-    BotCommand(command="help", description="Список команд"),
-    BotCommand(command="cancel", description="Отменить текущее действие"),
-    BotCommand(command="cactus", description="Полить кактус"),
-    BotCommand(command="cat", description="Покормить кота"),
-    BotCommand(command="cat_pet", description="Погладить кота"),
-    BotCommand(command="cat_play", description="Поиграть с котом"),
-    BotCommand(command="home", description="Порядок дома"),
-    BotCommand(command="duel", description="Вызвать на дуэль"),
-    BotCommand(command="roulette", description="Русская рулетка"),
-    BotCommand(command="blackjack", description="Блэкджек"),
-    BotCommand(command="weekly", description="Недельные кредиты"),
-    BotCommand(command="balance", description="Баланс кредитов"),
-    BotCommand(command="top_blackjack", description="Топ игроков по кредитам"),
-    BotCommand(command="remind", description="Создать напоминание"),
-    BotCommand(command="reminders", description="Мои напоминания"),
-    BotCommand(command="bot_svet", description="⚡ График отключений"),
-    BotCommand(command="weather", description="Погода сейчас"),
-    BotCommand(command="mystats", description="Личная статистика"),
-    BotCommand(command="top", description="Таблица лидеров"),
-    BotCommand(command="birthdays", description="Дни рождения"),
-    BotCommand(command="status", description="Диагностика бота"),
-    BotCommand(command="feedback", description="Написать разработчику"),
-    BotCommand(command="donate", description="Поддержать разработчика"),
-]
+def bot_commands() -> list[BotCommand]:
+    return [
+        BotCommand(command="language", description=tr("language.personal")),
+        BotCommand(command="menu", description=tr("main.bot_commands")),
+        BotCommand(command="help", description=tr("main.bot_commands_2")),
+        BotCommand(command="cancel", description=tr("main.bot_commands_3")),
+        BotCommand(command="cactus", description=tr("main.bot_commands_4")),
+        BotCommand(command="cat", description=tr("main.bot_commands_5")),
+        BotCommand(command="cat_pet", description=tr("main.bot_commands_6")),
+        BotCommand(command="cat_play", description=tr("main.bot_commands_7")),
+        BotCommand(command="home", description=tr("main.bot_commands_8")),
+        BotCommand(command="duel", description=tr("main.bot_commands_9")),
+        BotCommand(command="roulette", description=tr("main.bot_commands_10")),
+        BotCommand(command="blackjack", description=tr("main.bot_commands_11")),
+        BotCommand(command="weekly", description=tr("main.bot_commands_12")),
+        BotCommand(command="balance", description=tr("main.bot_commands_13")),
+        BotCommand(command="top_blackjack", description=tr("main.bot_commands_14")),
+        BotCommand(command="remind", description=tr("main.bot_commands_15")),
+        BotCommand(command="reminders", description=tr("main.bot_commands_16")),
+        BotCommand(command="bot_svet", description=tr("main.bot_commands_17")),
+        BotCommand(command="weather", description=tr("main.bot_commands_18")),
+        BotCommand(command="mystats", description=tr("main.bot_commands_19")),
+        BotCommand(command="top", description=tr("main.bot_commands_20")),
+        BotCommand(command="birthdays", description=tr("main.bot_commands_21")),
+        BotCommand(command="status", description=tr("main.bot_commands_22")),
+        BotCommand(command="feedback", description=tr("main.bot_commands_23")),
+        BotCommand(command="donate", description=tr("main.bot_commands_24")),
+    ]
+
+
+BOT_COMMANDS = bot_commands()
 
 
 async def main():
@@ -223,15 +229,19 @@ async def run_bot(bot: Bot):
     dp.include_router(translator_router)
 
     # Register bot commands for input bar menu
-    await bot.set_my_commands(BOT_COMMANDS)
-    await bot.set_my_commands(BOT_COMMANDS, scope=BotCommandScopeAllGroupChats())
-    if cfg.SUPERADMIN_ID:
-        superadmin_commands = BOT_COMMANDS + [
-            BotCommand(command="health", description="Состояние бота и графиков света"),
-            BotCommand(command="backlog", description="Беклог обращений"),
-            BotCommand(command="export_bugs", description="Экспорт фидбека в HTML"),
-        ]
-        await bot.set_my_commands(superadmin_commands, scope=BotCommandScopeChat(chat_id=cfg.SUPERADMIN_ID))
+    for locale in ("ru", "uk"):
+        code = "uk" if locale == "uk" else None
+        with language(locale):
+            commands = bot_commands()
+            await bot.set_my_commands(commands, language_code=code)
+            await bot.set_my_commands(commands, language_code=code, scope=BotCommandScopeAllGroupChats())
+            if cfg.SUPERADMIN_ID:
+                superadmin_commands = commands + [
+                    BotCommand(command="health", description=tr("main.run_bot")),
+                    BotCommand(command="backlog", description=tr("main.run_bot_2")),
+                    BotCommand(command="export_bugs", description=tr("main.run_bot_3")),
+                ]
+                await bot.set_my_commands(superadmin_commands, language_code=code, scope=BotCommandScopeChat(chat_id=cfg.SUPERADMIN_ID))
     logger.info("Bot commands registered.")
 
     table_timer = asyncio.create_task(watch(bot))

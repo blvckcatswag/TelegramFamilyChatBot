@@ -6,6 +6,9 @@ from time import time_ns
 from uuid import uuid4
 
 from app.db.database import get_db
+from app.db.repositories.locales import delivery_locale
+from app.i18n import language, tr
+from app.services.electricity_catalog import CITIES
 
 logger = logging.getLogger(__name__)
 
@@ -124,7 +127,7 @@ async def changes(chat, key, line, data, now, *, seed=False):
             removed = ", ".join(p for p in previous if p not in current)
             added = ", ".join(p for p in current if p not in previous)
             if added or removed:
-                updates.append(f"{day:%d.%m} · {removed or 'добавлено'} → {added or 'отменено'}")
+                updates.append(f"{day:%d.%m} · {removed or tr('electricity.added')} → {added or tr('electricity.removed')}")
     return updates
 
 
@@ -169,6 +172,11 @@ async def notify(bot, chat, candidates, now):
 
 
 async def _deliver(bot, chat, candidates, now, flags):
+    with language(await delivery_locale(chat)):
+        await _send_alerts(bot, chat, candidates, now, flags)
+
+
+async def _send_alerts(bot, chat, candidates, now, flags):
     messages = []
     updates = []
     for key, city, line, data in candidates:
@@ -181,23 +189,24 @@ async def _deliver(bot, chat, candidates, now, flags):
         except (ValueError, TypeError, KeyError, AttributeError):
             logger.warning("Invalid outage schedule for %s", key)
             continue
+        city = tr(CITIES[key][0]) if key in CITIES else city
         label = f"{city} · {line}"
         update = "\n".join(delta) if changed else ""
         if event:
             start, end, minutes = event
             if await claim(chat, key, line, start):
-                reminder = f"через {minutes} мин. ({start:%H:%M}–{end:%H:%M})"
+                reminder = tr("electricity_alerts.deliver", minutes=minutes, start=start, end=end)
                 if update:
-                    update += "\nОтключение " + reminder
+                    update += tr("electricity_alerts.deliver_2") + reminder
                 else:
                     messages.append(f"{label} — {reminder}")
         if update:
             updates.append(f"{label}\n{update}")
     blocks = []
     if updates:
-        blocks.append("🔄 ОБНОВЛЕНИЕ ГРАФИКА\n" + "\n".join(updates))
+        blocks.append(tr("electricity_alerts.deliver_3") + "\n".join(updates))
     if messages:
-        blocks.append("⚠️ Плановое отключение света\n" + "\n".join(messages))
+        blocks.append(tr("electricity_alerts.deliver_4") + "\n".join(messages))
     if blocks:
         text = "\n\n".join(blocks)
         while len(text) > 4000:

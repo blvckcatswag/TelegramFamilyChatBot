@@ -1,3 +1,5 @@
+from app.db.repositories.locales import delivery_locale
+from app.i18n import group_language, language, tr
 import asyncio
 import logging
 import re
@@ -23,49 +25,52 @@ from .views import achievements, render_round, title
 router = Router()
 logger = logging.getLogger(__name__)
 locks = [asyncio.Lock() for _ in range(64)]
-BET = "Напиши /bet 1500. Ставка — чётное число от 2 до 10 000 000 в пределах баланса."
-GROUP_BET = "В группе ответь на карточку игры командой /bet 1500."
-RULES = ("Ближе к 21 без перебора. Туз 1 или 11, картинки 10. Дилер стоит на 17. "
-         "Блэкджек 3:2, победа 1:1, ничья — возврат. Удвоение даёт одну карту. Шесть колод.")
 
 
 def _result(delta: int, *, session: bool = False) -> str:
     if delta > 0:
-        label = "чистый выигрыш" if session else "выигрыш за раздачу"
+        label = tr("games.blackjack.table_handlers.result") if session else tr("games.blackjack.table_handlers.result_2")
         return f"{label} +{delta}💰"
     if delta < 0:
-        label = "чистый проигрыш" if session else "проигрыш за раздачу"
+        label = tr("games.blackjack.table_handlers.result_3") if session else tr("games.blackjack.table_handlers.result_4")
         return f"{label} −{-delta}💰"
-    return "без изменений · 0💰" if session else "ничья за раздачу · возврат ставки"
+    return tr("games.blackjack.table_handlers.result_5") if session else tr("games.blackjack.table_handlers.result_6")
 
 
 def render(table):
     def button(text, action):
         return Button(text=text, callback_data=f"bt:{table.version}:{action}")
 
-    lines = ["🃏 Общий стол"]
+    lines = [tr("games.blackjack.table_handlers.render")]
     if table.dealer:
-        lines.append(f"Раздача {table.rounds}")
+        lines.append(tr("games.blackjack.table_handlers.render_2", table_rounds=table.rounds))
     rows = []
     if table.phase == "lobby":
-        lines += [f'👑 <a href="tg://user?id={table.host}">Хозяин</a> · 2–6 игроков',
-                  "Ставка занимает место. Приглашайте друзей!",
-                  "Через 60 секунд с открытия лобби стол стартует или вернёт ставки, если игроков меньше двух."]
+        lines += [tr("games.blackjack.table_handlers.render_3", table_host=table.host),
+                  tr("games.blackjack.table_handlers.render_4"),
+                  tr("games.blackjack.table_handlers.render_5")]
         rows = [[button(str(s), str(s)) for s in STAKES],
-                [button("Старт", "start"), button("Выйти", "leave")]]
+                [button(tr("games.blackjack.table_handlers.render_6"), "start"), button(tr("games.blackjack.table_handlers.render_7"), "leave")]]
     elif table.phase == "play":
-        lines += [f"Дилер · {table.dealer[0]} 🂠", "На ход 30 с, затем автоматически «Хватит»."]
-        rows = [[button("Ещё", "hit"), button("Хватит", "stand")]]
+        lines += [tr(
+            "games.blackjack.table_handlers.render_8",
+            table_dealer_0=table.dealer[0],
+        ), tr("games.blackjack.table_handlers.render_9")]
+        rows = [[button(tr("games.blackjack.table_handlers.render_10"), "hit"), button(tr("games.blackjack.table_handlers.render_11"), "stand")]]
         if len(table.turn.hands[0]) == 2:
-            rows.append([button("Удвоить", "double")])
+            rows.append([button(tr("games.blackjack.table_handlers.render_12"), "double")])
     elif table.phase == "result":
-        rows = [[button("Реванш · 60 с", "again")]]
+        rows = [[button(tr("games.blackjack.table_handlers.render_13"), "again")]]
     else:
-        lines.append("Стол закрыт.")
+        lines.append(tr("games.blackjack.table_handlers.render_14"))
     if table.phase in ("result", "closed") and table.dealer:
-        lines.append(f"Дилер · {' '.join(table.dealer)} ({_score(table.dealer)})")
+        lines.append(tr(
+            "games.blackjack.table_handlers.render_15",
+            join_table_dealer=' '.join(table.dealer),
+            score_table_dealer=_score(table.dealer),
+        ))
         if _score(table.dealer) > 21:
-            lines.append("У дилера перебор. Все игроки без перебора выиграли.")
+            lines.append(tr("games.blackjack.table_handlers.render_16"))
     for p in table.players:
         prefix = "👉 " if table.phase == "play" and table.turn is p else ""
         line = f'{prefix}<a href="tg://user?id={p.uid}">{escape(p.name)}</a> · {p.stake}💰'
@@ -76,11 +81,11 @@ def render(table):
         if p.outcome:
             line += f" → {_result(p.delta)}"
         elif table.phase == "closed":
-            line += " · возврат"
+            line += tr("games.blackjack.table_handlers.render_17")
         lines.append(line)
     completed = table.rounds - int(table.phase == "play")
     if completed > 0:
-        lines.append(f"\nИтоги сессии · завершено раздач: {completed}")
+        lines.append(tr("games.blackjack.table_handlers.render_18", completed=completed))
         active = [str(p.uid) for p in table.players if str(p.uid) in table.totals]
         others = [uid for uid in table.totals if uid not in active]
         visible = active + others[-(12 - len(active)):]
@@ -88,13 +93,16 @@ def render(table):
             total = table.totals[uid]
             lines.append(f'<a href="tg://user?id={uid}">{escape(table.names[uid])}</a> · {title(table.wins[uid])} · {_result(total, session=True)}')
         if len(table.totals) > len(visible):
-            lines.append(f"Скрыто участников · {len(table.totals) - len(visible)}")
-        lines.append("Текущий баланс · /balance")
+            lines.append(tr(
+                "games.blackjack.table_handlers.render_19",
+                len_table_totals____len_visibl=len(table.totals) - len(visible),
+            ))
+        lines.append(tr("games.blackjack.table_handlers.render_20"))
     if rows:
-        rows.append([Button(text="Правила", callback_data="bj:rules"),
-                     Button(text="Статистика", callback_data="bj:stats")])
+        rows.append([Button(text=tr("games.blackjack.table_handlers.render_21"), callback_data="bj:rules"),
+                     Button(text=tr("games.blackjack.table_handlers.render_22"), callback_data="bj:stats")])
         if table.phase == "lobby":
-            rows.append([Button(text="Своя ставка", callback_data="bj:custom")])
+            rows.append([Button(text=tr("games.blackjack.table_handlers.render_23"), callback_data="bj:custom")])
     return "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows)
 
 
@@ -106,7 +114,8 @@ async def publish(bot, chat, table) -> bool:
     if retry_at.get(chat, 0) > time.time():
         return True
     retry_at.pop(chat, None)
-    text, keyboard = render(table)
+    with language(await delivery_locale(chat)):
+        text, keyboard = render(table)
     try:
         await bot.edit_message_text(text, chat_id=chat, message_id=table.mid,
                                     parse_mode="HTML", reply_markup=keyboard)
@@ -171,23 +180,29 @@ async def watch(bot):
 async def help_game(callback, blackjack):
     if not accessible_message(callback.message):
         return await _ack(callback)
-    hint = ("Отправь отдельным сообщением /bet 1500. Карты появятся в этом меню."
-            if callback.message.chat.type == "private" else GROUP_BET)
+    hint = (tr("games.blackjack.table_handlers.help_game")
+            if callback.message.chat.type == "private" else tr("games.blackjack.table_handlers.group_bet"))
     if callback.data == "bj:stats":
         profile = await blackjack.accounts.get_blackjack_profile(callback.message.chat.id, callback.from_user.id)
         await _ack(callback)
         return await callback.message.answer(
-            f"{escape(callback.from_user.first_name)} · {title(profile['wins'])}\n"
-            f"Партий {profile['total_games']} · побед {profile['wins']} · поражений {profile['losses']} · "
-            f"ничьих {profile['draws']}\n{achievements(profile)}", parse_mode="HTML")
+            tr(
+                "games.blackjack.table_handlers.help_game_2",
+                escape_callback_from_user_firs=escape(callback.from_user.first_name),
+                title_profile__wins=title(profile['wins']),
+                profile__total_games=profile['total_games'],
+                profile__wins=profile['wins'],
+                profile__losses=profile['losses'],
+                profile__draws=profile['draws'],
+                achievements_profile=achievements(profile),
+            ), parse_mode="HTML")
     if callback.data == "bj:rules":
         await _ack(callback)
         return await callback.message.answer(
-            RULES + "\n\n" + BET + "\n" + GROUP_BET + "\n\nОбщий стол · 2–6 игроков. Ставки резервируются сразу. "
-            "До старта можно изменить ставку или уйти. Хозяин может начать досрочно. "
-            "Через 60 секунд с открытия лобби стол стартует или вернёт ставки. На ход 30 секунд, затем «Хватит». "
-            "При реванше ставки выбираются заново.\nТитулы за победы · 1 Счастливчик, 10 Картёжник, "
-            "50 Виртуоз, 100 Легенда."
+            tr("games.blackjack.table_handlers.rules") + "\n\n"
+            + tr("games.blackjack.table_handlers.bet") + "\n"
+            + tr("games.blackjack.table_handlers.group_bet")
+            + tr("games.blackjack.table_handlers.help_game_3")
         )
     await _ack(callback, hint, alert=True)
 
@@ -203,12 +218,12 @@ async def table_click(callback, blackjack, bot):
         try:
             if callback.data == "bj:table":
                 if chat >= 0 or not (await settings.get_settings(chat)).get("games_enabled"):
-                    raise InvalidMove("Стол доступен в группе с включёнными играми.")
+                    raise InvalidMove(tr("games.blackjack.table_handlers.table_click"))
                 with blackjack.opening_table((chat, uid), msg.message_id):
                     existing = await table_store.lookup(chat)
                     if existing and existing.phase != "closed":
                         if await publish(bot, chat, existing):
-                            raise InvalidMove("В этом чате уже есть стол.")
+                            raise InvalidMove(tr("games.blackjack.table_handlers.table_click_2"))
                         table = await table_store.change(chat, existing.mid, existing.version,
                                                          "replace", replacement_mid=msg.message_id)
                     else:
@@ -216,15 +231,15 @@ async def table_click(callback, blackjack, bot):
             else:
                 match = re.fullmatch(r"bt:([0-9]{1,16}):(start|leave|again|hit|stand|double|[0-9]{1,8})", callback.data)
                 if not match:
-                    raise InvalidMove("Кнопка недоступна.")
+                    raise InvalidMove(tr("games.blackjack.table_handlers.table_click_3"))
                 version, action = match.groups()
                 stake = int(action) if action.isdigit() else 0
                 if action.isdigit() and stake not in STAKES:
-                    raise InvalidMove("Ставка недоступна.")
+                    raise InvalidMove(tr("games.blackjack.table_handlers.table_click_4"))
                 if (stake or action in ("again", "start")) and not (
                     await settings.get_settings(chat)
                 ).get("games_enabled"):
-                    raise InvalidMove("Игры отключены.")
+                    raise InvalidMove(tr("games.blackjack.table_handlers.table_click_5"))
                 table = await table_store.change(chat, msg.message_id, int(version),
                                                  "bet" if stake else action, uid,
                                                  callback.from_user.first_name[:24], stake)
@@ -243,37 +258,37 @@ def _marked(reply, marker: str) -> bool:
 
 @router.message(Command(re.compile(r"bet[0-9]+$")))
 async def missing_space(message):
-    await message.answer("Поставь пробел после команды: /bet 1500.")
+    await message.answer(tr("games.blackjack.table_handlers.missing_space"))
 
 
 @router.message(Command("bet"))
 async def custom(message, blackjack, bot):
     if message.sender_chat or not message.from_user:
-        return await message.answer("Для ставки отправь команду от своего имени.")
+        return await message.answer(tr("games.blackjack.table_handlers.custom"))
     private = message.chat.type == "private"
     reply = message.reply_to_message
     args = (message.text or "").split(maxsplit=1)
     if len(args) < 2:
-        return await message.answer(BET if private else GROUP_BET)
+        return await message.answer(tr("games.blackjack.table_handlers.bet") if private else tr("games.blackjack.table_handlers.group_bet"))
     if not re.fullmatch(r"[0-9]+", args[1]):
-        return await message.answer("Введи целое число без дробной части. Например, /bet 1500.")
+        return await message.answer(tr("games.blackjack.table_handlers.custom_2"))
     if not re.fullmatch(r"[1-9][0-9]{0,7}", args[1]):
-        return await message.answer(BET)
+        return await message.answer(tr("games.blackjack.table_handlers.bet"))
     stake = int(args[1])
     if not valid_stake(stake):
-        return await message.answer(BET)
+        return await message.answer(tr("games.blackjack.table_handlers.bet"))
     if not reply and not private:
-        return await message.answer(GROUP_BET)
+        return await message.answer(tr("games.blackjack.table_handlers.group_bet"))
     if reply and (not reply.from_user or reply.from_user.id != bot.id):
-        return await message.answer("Ответь на карточку игры от этого бота.")
+        return await message.answer(tr("games.blackjack.table_handlers.custom_3"))
     key = chat, uid = message.chat.id, message.from_user.id
     if not (await settings.get_settings(chat)).get("games_enabled"):
-        return await message.answer("Игры отключены.")
+        return await message.answer(tr("games.blackjack.table_handlers.table_click_5"))
     existing = await table_store.lookup(chat) if not private else None
     try:
         if existing and existing.mid == reply.message_id and existing.phase == "lobby":
             if not _marked(reply, f"bt:{existing.version}:start"):
-                raise InvalidMove("Карточка устарела. Ответь на обновлённую карточку стола.")
+                raise InvalidMove(tr("games.blackjack.table_handlers.custom_4"))
             async with locks[chat % len(locks)]:
                 table = await table_store.change(chat, reply.message_id, existing.version, "bet",
                                                  uid, message.from_user.first_name[:24], stake)
@@ -281,16 +296,17 @@ async def custom(message, blackjack, bot):
         else:
             session = blackjack.sessions.get(key)
             if not session or not session.menu_id:
-                raise InvalidMove("Нет открытого меню ставок. Открой /blackjack.")
+                raise InvalidMove(tr("games.blackjack.table_handlers.custom_5"))
             mid = session.message_id
             if reply and (reply.message_id != mid or not _marked(reply, f"bj:custom:{session.menu_id}")):
-                raise InvalidMove("Карточка устарела. Ответь на обновлённое меню /blackjack.")
+                raise InvalidMove(tr("games.blackjack.table_handlers.custom_6"))
             refreshing = session.game is not None
             if refreshing and not session.needs_refresh:
-                raise InvalidMove("Раздача уже идёт. Продолжай игру на карточке.")
+                raise InvalidMove(tr("games.blackjack.table_handlers.custom_7"))
             state = await blackjack.move(key, mid, "stake", stake)
             with blackjack.updating_display(key, mid):
-                text, keyboard = render_round(*state)
+                async with group_language():
+                    text, keyboard = render_round(*state)
                 target = reply or message.model_copy(update={"message_id": mid})
                 try:
                     shown = await _display(target, None, text, keyboard, edit=True)
@@ -303,15 +319,15 @@ async def custom(message, blackjack, bot):
                     blackjack.display_updated(key)
             if private:
                 if shown is None:
-                    return await message.answer("Ставка принята, но карты показать не удалось. Не повторяй ставку.")
+                    return await message.answer(tr("games.blackjack.table_handlers.custom_8"))
                 amount = f"{state[0].stake:,}".replace(",", " ")
-                notice = ("Карты обновлены. Ставка повторно не списана." if refreshing else
-                          f"✅ Ставка {amount} принята. Карты в сообщении выше.")
+                notice = (tr("games.blackjack.table_handlers.custom_9") if refreshing else
+                          tr("games.blackjack.table_handlers.custom_10", amount=amount))
                 await message.answer(
                     notice,
                     reply_parameters=ReplyParameters(message_id=mid, allow_sending_without_reply=True),
                 )
     except InsufficientFunds:
-        await message.answer("Баланс изменился, проверь /balance и попробуй снова.")
+        await message.answer(tr("games.blackjack.table_handlers.custom_11"))
     except InvalidMove as error:
         await message.answer(str(error))
