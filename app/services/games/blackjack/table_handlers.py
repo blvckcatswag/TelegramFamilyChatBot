@@ -17,10 +17,10 @@ from app.db.repositories import chats, settings
 from app.utils.helpers import accessible_message
 from app.db.repositories.blackjack import InsufficientFunds
 from . import table_store
-from .engine import STAKES, _score, valid_stake
+from .engine import STAKES, _score, is_pair, valid_stake
 from .handlers import _ack, _display
 from .service import InvalidMove
-from .views import achievements, render_round, title
+from .views import achievements, render_round, split_lines, title
 
 router = Router()
 logger = logging.getLogger(__name__)
@@ -57,8 +57,12 @@ def render(table):
             table_dealer_0=table.dealer[0],
         ), tr("games.blackjack.table_handlers.render_9")]
         rows = [[button(tr("games.blackjack.table_handlers.render_10"), "hit"), button(tr("games.blackjack.table_handlers.render_11"), "stand")]]
-        if len(table.turn.hands[0]) == 2:
+        split = table.turn.split
+        can_double = split.can_double if split else len(table.turn.hands[0]) == 2
+        if can_double:
             rows.append([button(tr("games.blackjack.table_handlers.render_12"), "double")])
+            if not split and is_pair(table.turn.hands[0]):
+                rows[-1].append(button(tr("games.blackjack.split.button"), "split"))
     elif table.phase == "result":
         rows = [[button(tr("games.blackjack.table_handlers.render_13"), "again")]]
     else:
@@ -74,6 +78,12 @@ def render(table):
     for p in table.players:
         prefix = "👉 " if table.phase == "play" and table.turn is p else ""
         line = f'{prefix}<a href="tg://user?id={p.uid}">{escape(p.name)}</a> · {p.stake}💰'
+        if p.split:
+            if p.outcome:
+                line += tr("games.blackjack.split.net", delta=p.delta)
+            lines.append(line)
+            lines.extend(split_lines(p.split, playing=bool(prefix)))
+            continue
         if p.doubled:
             line += " (×2)"
         if p.hands:
@@ -229,7 +239,7 @@ async def table_click(callback, blackjack, bot):
                     else:
                         table = await table_store.change(chat, msg.message_id, 0, "create", uid)
             else:
-                match = re.fullmatch(r"bt:([0-9]{1,16}):(start|leave|again|hit|stand|double|[0-9]{1,8})", callback.data)
+                match = re.fullmatch(r"bt:([0-9]{1,16}):(start|leave|again|hit|stand|double|split|[0-9]{1,8})", callback.data)
                 if not match:
                     raise InvalidMove(tr("games.blackjack.table_handlers.table_click_3"))
                 version, action = match.groups()

@@ -86,7 +86,11 @@ async def refund_solo(chat_id=None, user_id=None):
     async with db.transaction() as conn:
         keys = [(chat_id, user_id)]
         if chat_id is None:
-            rows = await conn.fetch("SELECT chat_id,user_id FROM BlackjackSolo ORDER BY chat_id,user_id")
+            rows = await conn.fetch(
+                """SELECT s.chat_id,s.user_id FROM BlackjackSolo s
+                   LEFT JOIN BlackjackSplit p USING (chat_id,user_id)
+                   WHERE p.revision IS NULL ORDER BY s.chat_id,s.user_id"""
+            )
             keys = [(row["chat_id"], row["user_id"]) for row in rows]
         total = 0
         for chat, player in keys:
@@ -101,28 +105,65 @@ async def refund_reservation(conn, chat, player):
     return amount
 
 
+async def active_splits():
+    db = await database.get_db()
+    return await db.fetch("SELECT * FROM BlackjackSplit")
+
+
+async def save_split(chat_id, user_id, previous, held, revision, *, message_id, deadline, state,
+                     outcomes=(), delta=0):
+    """Проверяем предыдущий ход и резервируем прирост до расчёта обеих рук."""
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        current = await conn.fetchval(
+            "SELECT stake FROM BlackjackSolo WHERE chat_id=$1 AND user_id=$2" +
+            (" FOR UPDATE" if db.is_postgres else ""), chat_id, user_id,
+        )
+        if current is None:
+            raise MissingSoloReservation
+        saved = await conn.fetchval(
+            "SELECT revision FROM BlackjackSplit WHERE chat_id=$1 AND user_id=$2", chat_id, user_id,
+        )
+        if saved != previous:
+            raise MissingSoloReservation
+        if held > current and not await hold(conn, chat_id, user_id, held - current):
+            raise InsufficientFunds
+        if outcomes:
+            await release_solo(conn, chat_id, user_id)
+            return await settle(conn, db.is_postgres, chat_id, user_id, delta, outcomes, held)
+        await conn.execute(
+            "UPDATE BlackjackSolo SET stake=$1 WHERE chat_id=$2 AND user_id=$3", held, chat_id, user_id,
+        )
+        await conn.execute(
+            """INSERT INTO BlackjackSplit(chat_id,user_id,revision,message_id,deadline,state)
+               VALUES ($1,$2,$3,$4,$5,$6)
+               ON CONFLICT(chat_id,user_id) DO UPDATE SET revision=excluded.revision,
+               message_id=excluded.message_id,deadline=excluded.deadline,state=excluded.state""",
+            chat_id, user_id, revision, message_id, deadline, state,
+        )
+
+
 async def settle(conn, postgres, chat_id, user_id, delta, outcome, held):
+    outcomes = (outcome,) if isinstance(outcome, str) else outcome
     query = "SELECT balance FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2"
     before = await conn.fetchval(query + (" FOR UPDATE" if postgres else ""), chat_id, user_id)
     balance = await conn.fetchval(
         """UPDATE BlackjackProfile
            SET balance = GREATEST(0, balance + $1),
                max_balance = GREATEST(max_balance, GREATEST(0, balance + $1)),
-               total_games = total_games + 1,
+               total_games = total_games + $7,
                wins = wins + $2,
                losses = losses + $3,
                draws = draws + $4
            WHERE chat_id = $5 AND user_id = $6 RETURNING balance""",
         delta + held,
-        1 if outcome == "win" else 0,
-        1 if outcome == "loss" else 0,
-        1 if outcome == "draw" else 0,
-        chat_id, user_id,
+        outcomes.count("win"), outcomes.count("loss"), outcomes.count("draw"),
+        chat_id, user_id, len(outcomes),
     )
     day = now_kyiv().date().isoformat()
     await add_points(conn, chat_id, user_id, day, "blackjack_profit", balance - before - held)
-    if outcome == "win":
-        await add_points(conn, chat_id, user_id, day, "blackjack_wins", 1)
+    if "win" in outcomes:
+        await add_points(conn, chat_id, user_id, day, "blackjack_wins", outcomes.count("win"))
     return balance
 
 

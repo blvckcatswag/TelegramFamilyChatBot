@@ -5,14 +5,30 @@ from dataclasses import asdict
 
 from app.db import database
 from app.db.repositories.blackjack import hold, settle
+from .engine import SplitHands
 from .service import InvalidMove
 from .table import Seat, Table
 
 
 def load(state):
     data = json.loads(state)
+    for player in data["players"]:
+        if player.get("split"):
+            player["split"]["hands"] = player["hands"]
+            player["split"] = SplitHands(**player["split"])
     data["players"] = [Seat(**p) for p in data["players"]]
     return Table(**data)
+
+
+def snapshot(table):
+    # Сравнение state в displayed должно работать и для старых карточек без поля split.
+    data = asdict(table)
+    for player in data["players"]:
+        if player["split"]:
+            del player["split"]["hands"]
+        else:
+            del player["split"]
+    return data
 
 
 async def change(chat, mid, version, action, uid=0, name="", stake=0, *, replacement_mid=None):
@@ -53,7 +69,7 @@ async def change(chat, mid, version, action, uid=0, name="", stake=0, *, replace
                 await apply_changes(conn, db.is_postgres, chat, old, table)
         await conn.execute(
             """UPDATE BlackjackTable SET state=$1, deadline=$2, dirty=1 WHERE chat_id=$3""",
-            json.dumps(asdict(table)), table.deadline, chat,
+            json.dumps(snapshot(table)), table.deadline, chat,
         )
         return table
 
@@ -73,7 +89,8 @@ async def apply_changes(conn, postgres, chat, old, table):
             if not await hold(conn, chat, uid, amount):
                 raise InvalidMove(tr("games.blackjack.table_store.insufficient"))
         if table.phase == "result" and player:
-            await settle(conn, postgres, chat, uid, player.delta, player.outcome, player.stake)
+            outcomes = player.split.outcomes if player.split else player.outcome
+            await settle(conn, postgres, chat, uid, player.delta, outcomes, player.stake)
             table.wins[str(uid)] = await conn.fetchval(
                 "SELECT wins FROM BlackjackProfile WHERE chat_id=$1 AND user_id=$2", chat, uid
             )
@@ -107,11 +124,11 @@ async def displayed(chat, table, *, missing=False):
         await db.execute(
             """UPDATE BlackjackTable SET dirty=0, state=$1, deadline=$2
                WHERE chat_id=$3 AND state=$4 AND dirty=1""",
-            json.dumps({**asdict(table), "deadline": deadline, "fresh_lobby": False}),
-            deadline, chat, json.dumps(asdict(table)),
+            json.dumps({**snapshot(table), "deadline": deadline, "fresh_lobby": False}),
+            deadline, chat, json.dumps(snapshot(table)),
         )
         return
     await db.execute(
         "UPDATE BlackjackTable SET dirty=0 WHERE chat_id=$1 AND state=$2",
-        chat, json.dumps(asdict(table)),
+        chat, json.dumps(snapshot(table)),
     )

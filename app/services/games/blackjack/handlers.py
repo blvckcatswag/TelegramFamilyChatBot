@@ -63,6 +63,19 @@ async def _display(message: Message, callback: CallbackQuery | None,
     return None
 
 
+async def show_split_timeout(bot: Bot, chat_id: int, message_id: int, game, result, balance):
+    with language(await delivery_locale(chat_id)):
+        text, keyboard = render_round(game, result, balance)
+        text = tr("games.blackjack.split.timeout") + "\n" + text
+    try:
+        await bot.edit_message_text(
+            text, chat_id=chat_id, message_id=message_id,
+            reply_markup=keyboard, parse_mode="HTML",
+        )
+    except TelegramAPIError:
+        logger.warning("Не удалось показать итог двух рук")
+
+
 async def show_timeout(bot: Bot, chat_id: int, message_id: int):
     try:
         with language(await delivery_locale(chat_id)):
@@ -102,8 +115,10 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
     if not blackjack.reserve(key, message.message_id if callback else None):
         if callback is None and key in blackjack.sessions:
             try:
+                token, seconds = blackjack.offer(key)
+                hand = blackjack.sessions[key].game
                 async with group_language():
-                    text, kb = render_offer(*blackjack.offer(key))
+                    text, kb = render_offer(token, seconds, split=bool(hand and hand.split))
             except InvalidMove as error:
                 return await notify(str(error))
             return await _display(message, None, text, kb)
@@ -144,7 +159,7 @@ async def manage_game(callback: CallbackQuery, blackjack: BlackjackService):
     async def display(session: Session):
         if session.game:
             if blackjack.escrow:
-                balance = await blackjack.escrow.solo_balance(*key, session.game.stake)
+                balance = await blackjack.escrow.solo_balance(*key, session.game.reserved)
             else:
                 balance = (await blackjack.accounts.get_blackjack_profile(*key))["balance"]
             text, kb = render_round(session.game, None, balance)
@@ -173,7 +188,7 @@ async def manage_game(callback: CallbackQuery, blackjack: BlackjackService):
 
 
 @router.callback_query(F.data.startswith("bj:stake:"))
-@router.callback_query(F.data.regexp(r"^bj:(hit|stand|double)(:[a-f0-9]{16})?$"))
+@router.callback_query(F.data.regexp(r"^bj:(hit|stand|double|split)(:[a-f0-9]{16})?$"))
 async def play(callback: CallbackQuery, blackjack: BlackjackService):
     if not callback.data or not accessible_message(callback.message):
         await callback.answer(tr("core.unavailable", locale=personal.get()))
@@ -193,7 +208,8 @@ async def play(callback: CallbackQuery, blackjack: BlackjackService):
         return
     with blackjack.updating_display(key, callback.message.message_id, refresh_only=refresh_only):
         if refresh_only:
-            cards = state[0].player_hand
+            split = state[0].split
+            cards = split.hands[split.active] if split else state[0].player_hand
             await _ack(callback, tr("games.blackjack.stale", card=cards[-1], score=_score(cards),
                                     locale=personal.get()))
         async with group_language():
