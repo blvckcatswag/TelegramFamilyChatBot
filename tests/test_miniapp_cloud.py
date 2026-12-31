@@ -52,11 +52,21 @@ async def test_cloud_shell(client):
     page = await client.get("/")
     html = await page.text()
     assert "https://telegram.org/js/telegram-web-app.js" in html
+    assert "https://t.me/testlocalfamilybot?startapp" in html
     assert "https://web.telegram.org" in page.headers["Content-Security-Policy"]
     assert "/demo" not in html and (await client.get("/demo")).status == 404
     assert (await client.get("/app.js")).status == 404
     assert (await client.get(TABLE)).status == 401
     assert (await client.post(TABLE + "/actions", json={"action": "deal", "version": "test"})).status == 401
+
+
+async def test_production_bot_isolation(monkeypatch, signer):
+    production = 8500261216
+    monkeypatch.setattr(cloud, "time", lambda: 1000)
+    async with TestClient(TestServer(cloud.create_app(production)), headers=HTTPS) as browser:
+        assert "testlocalfamilybot" not in await (await browser.get("/")).text()
+        assert (await browser.post(SESSION, json={"initData": signer()})).status == 401
+        await login(browser, signer(bot=production))
 
 
 async def test_invalid_telegram_data(client, signer):

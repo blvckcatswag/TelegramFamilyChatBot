@@ -62,9 +62,15 @@ def create_app(bot_id: int) -> web.Application:
     if bot_id <= 0:
         raise ValueError("Укажите TELEGRAM_BOT_ID")
     sessions = Sessions()
+    launch = ""
+    if bot_id == 9021941749:
+        launch = (
+            '<a href="https://t.me/testlocalfamilybot?startapp" target="_blank" '
+            'rel="noopener noreferrer" data-t="launch"></a>'
+        )
     html = (ROOT / "table.html").read_text(encoding="utf-8").replace(
         "<!-- Telegram SDK -->", '<script id="sdk" src="https://telegram.org/js/telegram-web-app.js?65"></script>'
-    ).replace('<a href="/demo" data-t="sandbox"></a>', "")
+    ).replace("<!-- Test bot launch -->", launch).replace('<a href="/demo" data-t="sandbox"></a>', "")
 
     async def login(request: web.Request) -> web.Response:
         raw = (await read_body(request)).get("initData")
