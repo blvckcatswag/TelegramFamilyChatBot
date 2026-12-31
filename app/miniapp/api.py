@@ -50,5 +50,11 @@ def register_table(
                 status = 422
         return web.json_response(game.view(now), status=status)
 
+    async def history(request: web.Request) -> web.Response:
+        game = resolve(request)
+        game.expire(int(clock()))
+        return web.json_response({"rounds": list(game.history)})
+
+    app.router.add_get("/api/v1/table/history", history)
     app.router.add_get("/api/v1/table", table)
     app.router.add_post("/api/v1/table/actions", table)

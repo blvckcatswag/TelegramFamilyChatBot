@@ -57,3 +57,10 @@ main.waiting #actions, main.waiting #betting { visibility: hidden; }
   overflow-x: auto;
 }
 .cards:has(.card:nth-child(7)) .card { min-width: 28px; }
+
+#records { white-space: pre-line; }
+#scroll small { color: var(--gold); }
+.wallet { gap: 4px; }
+@media (max-width: 360px) {
+  .wallet :is(strong, button, a) { font-size: 12px; }
+}

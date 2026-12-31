@@ -66,11 +66,22 @@
       </div>
       <div class="wallet">
         <strong><i class="coin"></i> <span id="balance"></span></strong>
+        <button id="history" data-t="history" disabled></button>
         <button id="refresh" data-t="refresh"></button>
         <a href="/demo" data-t="sandbox"></a>
       </div>
     </footer>
     <div id="notice" role="status" hidden></div>
   </main>
+  <dialog id="historyDialog" aria-labelledby="heading">
+    <form method="dialog">
+      <h2 id="heading" data-t="history"></h2>
+      <button id="close">×</button>
+    </form>
+    <div id="scroll" tabindex="0">
+      <small data-t="retention"></small>
+      <div id="records"></div>
+    </div>
+  </dialog>
 </body>
 </html>

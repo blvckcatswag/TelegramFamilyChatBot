@@ -83,8 +83,16 @@ async def test_isolated_tables_and_session_expiry(client, signer, monkeypatch):
         assert moved[key] == refreshed[key]
     assert (await client.post(TABLE + "/actions", json=command, headers=first)).status == 409
     assert (await (await client.get(TABLE, headers=second)).json())["phase"] == "lobby"
+    history = TABLE + "/history"
+    if moved["phase"] == "play":
+        finish = {"version": moved["version"], "action": "stand"}
+        assert (await client.post(TABLE + "/actions", json=finish, headers=first)).status == 200
+    assert (await client.get(history)).status == 401
+    assert len((await (await client.get(history, headers=another_tab)).json())["rounds"]) == 1
+    assert (await (await client.get(history, headers=second)).json())["rounds"] == []
     expires = cloud.monotonic() + 3601
     monkeypatch.setattr(cloud, "monotonic", lambda: expires)
     assert (await client.get(TABLE, headers=first)).status == 401
     fresh = await login(client, signer(1))
     assert (await (await client.get(TABLE, headers=fresh)).json())["phase"] == "lobby"
+    assert (await (await client.get(history, headers=fresh)).json())["rounds"] == []

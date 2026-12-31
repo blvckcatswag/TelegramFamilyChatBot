@@ -1,4 +1,5 @@
 """Тренировка с общим столом в памяти одного локального процесса."""
+from collections import deque
 from copy import deepcopy
 from uuid import uuid4
 
@@ -44,6 +45,7 @@ class Practice:
     def __init__(self) -> None:
         self.table = Table(1, PLAYER, 0)
         self.epoch = uuid4().hex
+        self.history: deque[dict] = deque(maxlen=10)
 
     @property
     def version(self) -> str:
@@ -54,8 +56,7 @@ class Practice:
         while self.table.phase == "play" and self.table.deadline <= now:
             table = deepcopy(self.table)
             table.move("timeout", PLAYER, "", table.deadline)
-            advance_guests(table, now)
-            self.table = table
+            self._commit(table, now)
 
     def move(self, action: str, stake: int, now: int) -> bool:
         if action not in actions(self.table):
@@ -73,9 +74,20 @@ class Practice:
                 table.totals.clear()
         else:
             table.move(action, PLAYER, "", now)
+        self._commit(table, now)
+        return True
+
+    def _commit(self, table: Table, now: int) -> None:
         advance_guests(table, now)
         self.table = table
-        return True
+        if table.phase == "result":
+            result = self.view(now)
+            record = {key: result[key] for key in ("round", "balance", "dealer", "hands", "delta")}
+            player = table.players[0]
+            moves = player.split.moves if player.split else [player.moves or []]
+            for hand, actions_taken in zip(record["hands"], moves or [], strict=True):
+                hand["moves"] = actions_taken or []
+            self.history.appendleft(record)
 
     def view(self, now: int) -> dict:
         table = self.table

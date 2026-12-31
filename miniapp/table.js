@@ -2,6 +2,10 @@
 
 const labels = {
   ru: {
+    history: "История", close: "Закрыть", empty: "Завершённых раздач пока нет.",
+    dealer: "Дилер", hand: "Рука", stake: "Ставка", balance: "Баланс", timeout: "Время вышло",
+    win: "Победа", loss: "Поражение", draw: "Ничья", historyError: "Не удалось загрузить историю. Открой её ещё раз.",
+    retention: "Последние 10 раздач тренировки. Таймер хода продолжает идти.",
     practice: "ТРЕНИРОВКА", welcome: "Стол ждёт тебя",
     enter: "Открой игру заново через тестового бота в Telegram.",
     launch: "Открыть в Telegram",
@@ -15,6 +19,10 @@ const labels = {
     offline: "Нет ответа. Обнови стол.", loading: "Загружаю стол…",
   },
   uk: {
+    history: "Історія", close: "Закрити", empty: "Завершених роздач поки немає.",
+    dealer: "Дилер", hand: "Рука", stake: "Ставка", balance: "Баланс", timeout: "Час вийшов",
+    win: "Перемога", loss: "Поразка", draw: "Нічия", historyError: "Не вдалося завантажити історію. Відкрий її ще раз.",
+    retention: "Останні 10 роздач тренування. Таймер ходу продовжує відлік.",
     practice: "ТРЕНУВАННЯ", welcome: "Стіл чекає на тебе",
     enter: "Відкрий гру знову через тестового бота в Telegram.",
     launch: "Відкрити в Telegram",
@@ -42,6 +50,9 @@ let state;
 let renderedSeats;
 let deadline = 0;
 let busy = false;
+let background;
+let historyRequest;
+const dialog = el("historyDialog");
 let cooldown;
 let message = "loading";
 let nextSync = 0;
@@ -96,8 +107,9 @@ function renderSeats() {
 }
 
 function renderTime() {
-  el("timer").textContent = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
+  const text = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
     + " " + labels[lang].seconds;
+  if (el("timer").textContent !== text) el("timer").textContent = text;
 }
 
 function locked() {
@@ -106,6 +118,7 @@ function locked() {
 
 function updateControls() {
   el("refresh").disabled = busy;
+  el("history").disabled = !state || busy;
   buttons.forEach(button => button.disabled = locked());
   renderStake();
 }
@@ -130,6 +143,7 @@ function render() {
   const t = labels[lang];
   document.documentElement.lang = lang;
   document.title = t.title;
+  el("close").setAttribute("aria-label", t.close);
   document.querySelectorAll("[data-t]").forEach(item => item.textContent = t[item.dataset.t]);
   if (cloud) document.querySelector(".demo").textContent = t.practice;
   el("language").textContent = lang === "ru" ? "UK" : "RU";
@@ -154,7 +168,63 @@ function render() {
   if (state.phase === "play") renderTime();
 }
 
+function historyRow(round) {
+  const t = labels[lang];
+  const article = document.createElement("article");
+  const title = document.createElement("h3");
+  title.textContent = t.round + " " + round.round + " · " + signed(round.delta);
+  const describe = hand => hand.cards.join(" ") + " = " + hand.score;
+  const lines = [t.dealer + " · " + describe(round.dealer)];
+  round.hands.forEach((hand, index) => {
+    const outcome = hand.delta > 0 ? t.win : hand.delta < 0 ? t.loss : t.draw;
+    lines.push(t.hand + " " + (index + 1) + " · " + describe(hand));
+    if (hand.moves.length) lines.push(hand.moves.map(move => t[move]).join(" → "));
+    lines.push(t.stake + " " + hand.stake + " · " + outcome + " " + signed(hand.delta));
+  });
+  lines.push(t.balance + " · " + round.balance.toLocaleString(lang));
+  article.append(title, lines.join("\n"));
+  return article;
+}
+
+async function loadHistory() {
+  historyRequest?.abort();
+  const controller = new AbortController();
+  historyRequest = controller;
+  const timeout = setTimeout(() => controller.abort(), 5000);
+  const records = el("records");
+  try {
+    const response = await fetch(endpoint + "/history", {
+      signal: controller.signal, headers: cloud ? { Authorization: "Bearer " + token } : {},
+    });
+    if (historyRequest !== controller) return;
+    if (response.status === 401) return requestLaunch();
+    if (!response.ok) throw new Error();
+    const { rounds } = await response.json();
+    if (historyRequest !== controller) return;
+    records.replaceChildren(...rounds.map(historyRow));
+    if (!rounds.length) records.textContent = labels[lang].empty;
+  } catch {
+    if (historyRequest === controller) records.textContent = labels[lang].historyError;
+  } finally {
+    clearTimeout(timeout);
+  }
+}
+
+el("history").onclick = () => {
+  el("records").textContent = "…";
+  dialog.showModal();
+  el("scroll").scrollTop = 0;
+  loadHistory();
+};
+dialog.onclose = () => {
+  historyRequest?.abort();
+  historyRequest = undefined;
+};
+
 function requestLaunch() {
+  background?.abort();
+  background = undefined;
+  dialog.close();
   token = undefined;
   state = undefined;
   message = "";
@@ -163,11 +233,20 @@ function requestLaunch() {
   el("login").hidden = false;
 }
 
-async function sync(action = "") {
+async function sync(action = "", silent = false) {
   if (!el("login").hidden || busy || (action && locked())) return;
-  busy = true;
-  updateControls();
+  if (silent && background) return;
   const controller = new AbortController();
+  const polling = silent && state && message !== "offline";
+  if (polling) {
+    background = controller;
+  } else {
+    background?.abort();
+    background = undefined;
+    busy = true;
+    updateControls();
+  }
+  let redraw = !polling;
   const timeout = setTimeout(() => controller.abort(), 5000);
   try {
     if (cloud && !token) {
@@ -191,13 +270,24 @@ async function sync(action = "") {
       options.body = JSON.stringify(command);
     }
     const response = await fetch(endpoint + (action ? "/actions" : ""), options);
-    if (response.status === 401) return requestLaunch();
+    if (polling && background !== controller) return;
+    if (response.status === 401) {
+      redraw = true;
+      return requestLaunch();
+    }
     if (![200, 409, 422].includes(response.status)) throw new Error();
     const latest = await response.json();
+    if (polling && background !== controller) return;
     message = response.status === 409 ? "changed" : response.status === 422 ? "denied" : "";
     const changed = state && latest.version !== state.version;
     state = latest;
     deadline = Date.now() + (state.remaining || 0) * 1000;
+    redraw ||= changed;
+    if (!redraw && !message && !el("notice").hidden) {
+      el("notice").hidden = true;
+      el("notice").textContent = "";
+    }
+    if (changed && state.phase === "result" && dialog.open) loadHistory();
     if (action || changed) {
       clearTimeout(cooldown);
       cooldown = setTimeout(() => {
@@ -207,12 +297,18 @@ async function sync(action = "") {
     }
     nextSync = Date.now() + 3000;
   } catch {
+    if (polling && background !== controller) return;
     message = "offline";
+    redraw = true;
     nextSync = Date.now() + 8000;
   } finally {
     clearTimeout(timeout);
-    busy = false;
-    render();
+    if (polling) {
+      if (background === controller) background = undefined;
+    } else {
+      busy = false;
+    }
+    if (redraw) render();
   }
 }
 
@@ -235,7 +331,7 @@ setInterval(() => {
   if (document.hidden || busy || !el("login").hidden) return;
   const playing = state?.phase === "play";
   if (playing) renderTime();
-  if (Date.now() >= nextSync || (playing && message !== "offline" && Date.now() >= deadline)) sync();
+  if (Date.now() >= nextSync || (playing && message !== "offline" && Date.now() >= deadline)) sync("", true);
 }, 250);
 render();
 telegram?.ready();

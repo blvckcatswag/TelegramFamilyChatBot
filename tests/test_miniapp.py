@@ -106,3 +106,31 @@ async def test_local_contract(client):
     assert (await client.post(POST, headers={"Origin": "https://outside.invalid"})).status == 403
     assert (await client.post(POST, data="{}")).status == 415
     assert (await client.post(POST, json={"version": "x", "action": "deal", "stake": True})).status == 400
+
+
+@pytest.mark.asyncio
+async def test_history(client, clock):
+    async def history():
+        return (await (await client.get(URL + "/history")).json())["rounds"]
+
+    start = await move(client, await read(client), "deal", stake=100)
+    split = await move(client, start, "split")
+    await move(client, split, "double")
+    assert await history() == []
+    clock[0] += 30
+    record, = await history()
+    assert record["round"] == 1 and record["balance"] == 5300 and record["delta"] == 300
+    assert record["dealer"] == {"cards": ["7♦", "10♥"], "score": 17}
+    assert record["hands"] == [
+        {"cards": ["8♣", "3♠", "9♥"], "score": 20, "stake": 200, "delta": 200, "moves": ["double"]},
+        {"cards": ["8♠", "K♦"], "score": 18, "stake": 100, "delta": 100, "moves": ["timeout"]},
+    ]
+    assert await history() == [record]
+    for _ in range(10):
+        lobby = await move(client, await read(client), "repeat")
+        start = await move(client, lobby, "deal", stake=100)
+        await move(client, start, "stand")
+    records = await history()
+    assert [row["round"] for row in records] == list(range(11, 1, -1))
+    assert records[0]["balance"] == 4300
+    assert records[-1]["hands"][0]["moves"] == ["stand"]
