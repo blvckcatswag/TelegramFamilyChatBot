@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Семейный стол</title>
+  <link rel="icon" href="data:,">
+  <link rel="stylesheet" href="styles.css">
+  <link rel="stylesheet" href="table.css">
+  <!-- Telegram SDK -->
+  <script defer src="table.js"></script>
+</head>
+<body>
+  <main class="waiting">
+    <header>
+      <h1 data-t="title"></h1>
+      <span id="round"></span>
+      <button id="language"></button>
+    </header>
+    <section class="table">
+      <div class="rail"></div>
+      <img src="dealer.png" alt="">
+      <div class="demo" data-t="demo"></div>
+      <div id="login" hidden>
+        <h2 data-t="welcome"></h2>
+        <p data-t="enter"></p>
+        <a href="https://t.me/testlocalfamilybot?startapp" target="_blank" rel="noopener noreferrer"
+           data-t="launch"></a>
+      </div>
+      <div id="betting">
+        <h2 data-t="opening"></h2>
+        <label for="stake" data-t="perHand"></label>
+        <div id="chips">
+          <button data-chip="10">10</button>
+          <button data-chip="100">100</button>
+          <button data-chip="500">500</button>
+        </div>
+        <input id="stake" inputmode="numeric" maxlength="8" value="100" aria-describedby="reserve">
+        <strong id="reserve" role="status"></strong>
+      </div>
+      <div class="dealer" id="dealer"></div>
+      <div class="seat left">
+        <span class="avatar">🐼</span>
+        <strong>Мама</strong>
+        <div id="left"></div>
+      </div>
+      <div class="seat right">
+        <span class="avatar">🦊</span>
+        <strong>Макс</strong>
+        <div id="right"></div>
+      </div>
+      <div class="turn">
+        <strong id="status" role="status"></strong>
+        <span id="timer"></span>
+      </div>
+      <div id="hands"></div>
+    </section>
+    <footer>
+      <div id="actions">
+        <button data-action="deal" data-t="deal"></button>
+        <button data-action="hit" data-t="hit"></button>
+        <button data-action="stand" data-t="stand"></button>
+        <button data-action="double" data-t="double"></button>
+        <button data-action="split" data-t="split"></button>
+        <button data-action="repeat" data-t="repeat" hidden></button>
+      </div>
+      <div class="wallet">
+        <strong><i class="coin"></i> <span id="balance"></span></strong>
+        <button id="refresh" data-t="refresh"></button>
+        <a href="/demo" data-t="sandbox"></a>
+      </div>
+    </footer>
+    <div id="notice" role="status" hidden></div>
+  </main>
+</body>
+</html>
