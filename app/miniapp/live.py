@@ -15,9 +15,11 @@ from app.services.games.blackjack import table_handlers, table_store
 from app.services.games.blackjack.engine import valid_stake
 from app.services.games.blackjack.service import BlackjackService, InvalidMove, Session
 from app.services.games.blackjack.views import render_menu, render_round
+from app.services.games.duel_service import Duels
 
 from .api import Connected
 from .auth import Launch
+from .duel import DuelConnected, Portraits, member_present
 from .invitations import Invitations, Target, add_button
 from .live_views import receipt, solo_view, table_view
 from .practice import Practice
@@ -36,7 +38,7 @@ class Player:
     def key(self) -> tuple[int, int]:
         return self.target.chat, self.launch.uid
 
-    async def check(self, *, refresh: bool) -> None:
+    async def check(self, *, refresh: bool, posting: bool = False) -> None:
         chat, uid = self.key
         db = await database.get_db()
         if not await db.fetchval(
@@ -54,8 +56,8 @@ class Player:
             member = await self.bot.get_chat_member(chat, uid)
         except TelegramAPIError:
             raise web.HTTPForbidden() from None
-        if member.status not in ("creator", "administrator", "member") and not (
-            member.status == "restricted" and getattr(member, "is_member", False)
+        if not member_present(member) or (
+            posting and member.status == "restricted" and not getattr(member, "can_send_messages", False)
         ):
             raise web.HTTPForbidden()
         self.checked_until = time.monotonic() + 15
@@ -166,18 +168,27 @@ class Player:
             self.service.display_updated(self.key)
 
 
-def connector(bot: Bot, service: BlackjackService, links: Invitations):
+def connector(bot: Bot, service: BlackjackService, links: Invitations, duels: Duels | None = None):
+    portraits = Portraits(bot)
+
     async def connect(launch: Launch, practice: Practice | None = None) -> tuple[Connected, str]:
         if not launch.invitation:
             from .rooms import Rooms
 
             locale = await user_locale(launch.uid, launch.locale)
-            return Rooms(bot, service, launch, locale, practice or Practice()), locale
+            return Rooms(bot, service, launch, locale, practice or Practice(), duels, portraits), locale
         target = links.read(launch.invitation, launch.uid)
         if not target:
             raise web.HTTPUnauthorized()
         player = Player(bot, service, launch, target, "ru")
         await player.check(refresh=True)
+        if target.ref.startswith("duel:"):
+            if not duels or target.owner or target.chat >= 0:
+                raise web.HTTPForbidden()
+            game = DuelConnected(player, duels, target.ref[5:], portraits)
+            await game.state()
+            player.locale = await user_locale(launch.uid, launch.locale)
+            return game, player.locale
         if not target.owner:
             table = await table_store.lookup(target.chat)
             if not table or str(table.mid) != target.ref:

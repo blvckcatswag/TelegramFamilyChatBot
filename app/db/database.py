@@ -245,6 +245,30 @@ async def init_db(url: str | None = None) -> None:
     else:
         await _init_sqlite(_db)
 
+    await _db.execute_script("""
+        CREATE TABLE IF NOT EXISTS DuelMatch (
+            match_key TEXT PRIMARY KEY,
+            chat_id BIGINT NOT NULL,
+            message_id BIGINT NOT NULL,
+            challenger BIGINT NOT NULL,
+            opponent BIGINT,
+            challenger_name TEXT NOT NULL,
+            opponent_name TEXT NOT NULL,
+            minutes INTEGER NOT NULL,
+            phase TEXT NOT NULL,
+            version INTEGER NOT NULL,
+            deadline DOUBLE PRECISION,
+            closed_at DOUBLE PRECISION,
+            first_winner BIGINT,
+            winner BIGINT,
+            multiplier INTEGER NOT NULL DEFAULT 1,
+            penalty TEXT,
+            amount BIGINT NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS duel_closed ON DuelMatch(closed_at);
+        CREATE INDEX IF NOT EXISTS duel_active ON DuelMatch(chat_id) WHERE deadline IS NOT NULL;
+    """)
+
     await _db.execute(
         """CREATE TABLE IF NOT EXISTS UserLocale (
             user_id BIGINT PRIMARY KEY,

@@ -34,6 +34,22 @@ async def apply_mute(bot: Bot, chat_id: int, user_id: int, minutes: int,
             return tr("games.common.apply_mute")
         if member.status != "member":
             return tr("games.common.apply_mute_2")
+    except Exception:
+        logger.warning("Could not verify %s participant", reason, exc_info=True)
+        return tr("games.common.apply_mute_4")
+    failure = await mute_member(bot, chat_id, user_id, minutes, reason)
+    if failure:
+        return failure
+    label = tr(
+        "games.common.apply_mute_5",
+        escape_name=escape(name),
+    ) if name else tr("games.common.apply_mute_6")
+    return tr("games.common.apply_mute_7", label=label, minutes=minutes)
+
+
+async def mute_member(bot: Bot, chat_id: int, user_id: int, minutes: int, reason: str) -> str | None:
+    """Для проверенного участника возвращает причину отказа или None при успехе."""
+    try:
         until = now_kyiv() + timedelta(minutes=minutes)
         existing = await mutes.get_active_mute_until(chat_id, user_id)
         if existing and existing >= until:
@@ -48,8 +64,4 @@ async def apply_mute(bot: Bot, chat_id: int, user_id: int, minutes: int,
         await mutes.log_mute(chat_id, user_id, reason, until.isoformat())
     except Exception:
         logger.exception("Failed to record %s mute", reason)
-    label = tr(
-        "games.common.apply_mute_5",
-        escape_name=escape(name),
-    ) if name else tr("games.common.apply_mute_6")
-    return tr("games.common.apply_mute_7", label=label, minutes=minutes)
+    return None

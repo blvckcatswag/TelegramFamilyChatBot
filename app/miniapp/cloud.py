@@ -78,6 +78,21 @@ def create_app(
         "<!-- Telegram SDK -->", '<script id="sdk" src="https://telegram.org/js/telegram-web-app.js?65"></script>'
     ).replace("<!-- Test bot launch -->", launch).replace('<a href="/demo" data-t="sandbox"></a>', "")
 
+    if connect:
+        duel = (ROOT / "duel.html").read_text(encoding="utf-8")
+        html = html.replace("</body>", duel + "</body>")
+
+    async def photo(request: web.Request) -> web.Response:
+        connection = sessions.resolve(request)
+        if not hasattr(connection, "photo_response"):
+            raise web.HTTPForbidden()
+        return await connection.photo_response()
+
+    async def media(request: web.Request) -> web.FileResponse:
+        path = ROOT.parent / "demo" / "duel" / request.path[1:]
+        mime = "audio/mpeg" if path.suffix == ".mp3" else "image/webp"
+        return web.FileResponse(path, headers={"Content-Type": mime})
+
     async def login(request: web.Request) -> web.Response:
         raw = (await read_body(request)).get("initData")
         identity = verified_launch(raw, bot_id, int(time())) if isinstance(raw, str) else None
@@ -116,6 +131,12 @@ def create_app(
     app.router.add_get("/", index)
     for path in ("/styles.css", "/dealer.png", "/table.js", "/table.css"):
         app.router.add_get(path, asset)
+    if connect:
+        for path in ("/duel.js", "/duel.css"):
+            app.router.add_get(path, asset)
+        for path in ("/saloon.webp", "/target.webp", "/revolver.webp", "/sheriff.webp", "/cock.mp3", "/shot.mp3"):
+            app.router.add_get(path, media)
+        app.router.add_get("/api/v1/table/photo", photo)
     app.router.add_post("/api/v1/session", login)
     register_table(app, sessions.resolve)
     return app

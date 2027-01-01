@@ -30,7 +30,7 @@ from app.bot.error_handler import router as error_router
 from app.bot.handlers_core import router as core_router
 from app.services.games.cactus import router as cactus_router
 from app.services.games.cat import router as cat_router
-from app.services.games.duel import router as duel_router, show_expired_duel
+from app.services.games.duel import router as duel_router
 from app.services.games.duel_service import Duels
 from app.services.games.roulette.service import RouletteService
 from app.services.games.roulette.handlers import router as roulette_router
@@ -186,7 +186,7 @@ async def run_bot(bot: Bot):
     scheduler = create_scheduler(cfg.DATABASE_URL)
     timers = Timers(scheduler)
     roulette = RouletteService(bot, timers)
-    duels = Duels(cfg.DUEL_ACCEPT_TIMEOUT, partial(show_expired_duel, bot))
+    duels = Duels(bot)
     await blackjack_accounts.refund_solo()
     blackjack = BlackjackService(
         blackjack_accounts, partial(show_timeout, bot), escrow=blackjack_accounts,
@@ -252,7 +252,8 @@ async def run_bot(bot: Bot):
     logger.info("Bot commands registered.")
 
     try:
-        async with serve(bot, blackjack):
+        async with serve(bot, blackjack, duels):
+            await duels.restore()
             table_timer = asyncio.create_task(watch(bot))
             try:
                 await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME, roulette)
