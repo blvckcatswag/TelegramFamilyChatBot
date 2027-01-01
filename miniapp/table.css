@@ -64,3 +64,127 @@ main.waiting #actions, main.waiting #betting { visibility: hidden; }
 @media (max-width: 360px) {
   .wallet :is(strong, button, a) { font-size: 12px; }
 }
+#history[hidden], .table:not([data-mode="practice"]) .seat,
+.table:is([data-phase="closed"],[data-phase="lobby"],[data-phase="choose"]) :is(.dealer,.turn,#hands),
+main.waiting :is(.dealer,.seat,.turn,#hands) { display: none; }
+#clock {
+  position: absolute;
+  top: 3%;
+  right: 4%;
+  color: var(--gold);
+  font-weight: 700;
+  background: #102720db;
+  padding: 4px 10px;
+  border-radius: 15px;
+}
+#hint, #chooser {
+  position: absolute;
+  inset: 47% 6% auto;
+  color: #f4ead8;
+  text-align: center;
+  font-size: clamp(14px, 4cqw, 18px);
+}
+[data-mode="practice"] #hint {
+  top: auto;
+  bottom: 2%;
+  font-size: clamp(11px, 3.3cqw, 15px);
+}
+[data-mode="practice"] #betting:not([hidden]) { bottom: 8%; }
+#chooser label { display: block; font: bold 24px Georgia, serif; color: var(--gold); }
+#room {
+  width: 100%;
+  margin-top: 16px;
+  padding: 12px;
+  border-radius: 14px;
+  border: 1px solid var(--gold);
+  font: inherit;
+  background: #0a201c;
+  color: ivory;
+}
+#roomHint { line-height: 1.5; }
+[data-mode="solo"] #betting label { display: none; }
+[data-mode="table"] img { height: 20%; }
+[data-mode="table"] .rail { top: 14%; }
+[data-mode="table"] .dealer { top: 17%; --size: min(10cqh, 16cqw); }
+[data-mode="table"] .total { font-size: 12px; }
+[data-mode="table"] .turn {
+  top: 33%; width: 94%; display: flex;
+  gap: 8px; justify-content: center; align-items: center;
+  font-size: clamp(13px, 3cqh, 18px);
+}
+[data-mode="table"] #status { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+[data-mode="table"] #timer {
+  display: block;
+  flex: none;
+  width: auto;
+  margin: 0;
+  aspect-ratio: auto;
+  border: 1px solid;
+  border-radius: 16px;
+  padding: 2px 9px;
+  font-size: inherit;
+}
+[data-mode="table"] #timer:empty { display: none; }
+[data-mode="table"] #hands { top: 75%; --size: min(14cqh, 24cqw); }
+[data-mode="table"] .stake { margin-top: 1cqh; font-size: clamp(12px, 2.3cqh, 15px); }
+[data-mode="table"] .active::before { top: -4cqh; }
+#players:not([hidden]) {
+  position: absolute;
+  inset: 40% 3% 29%;
+  display: grid;
+  grid-template-columns: repeat(2,minmax(0,1fr));
+  gap: 5px;
+  overflow-y: auto;
+  align-content: safe center;
+  font-size: clamp(12px, 2.1cqh, 15px);
+  scrollbar-width: thin;
+}
+#players:has(.placeholder) { display: flex; justify-content: center; align-items: center; }
+.player {
+  border-radius: 12px;
+  background: #092825ed;
+  border: 1px solid #dcd6b52b;
+  padding: 4px 6px;
+  display: grid;
+  grid-template-columns: minmax(0,1fr) auto;
+  gap: 1px 4px;
+  line-height: 1.3;
+}
+.player.current { border-color: var(--gold); background: #26432d; }
+.name { text-overflow: ellipsis; white-space: nowrap; overflow: hidden; font-weight: bold; }
+.buyin { color: var(--gold); }
+.summary { display: flex; grid-column: 1/-1; gap: 5px; justify-content: space-between; }
+.ranks { overflow-x: auto; white-space: nowrap; scrollbar-width: thin; }
+.points { flex: none; font-weight: bold; color: var(--mint); }
+.currentHand .points, .current .name, .rank { color: var(--gold); }
+[data-phase="lobby"] #players:not([hidden]) { inset: 21% 4% 54%; }
+[data-mode="table"] #betting:not([hidden]) {
+  inset: 47% 4% 1%;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  justify-items: center;
+  align-content: center;
+  gap: clamp(4px, 1.2cqh, 10px);
+}
+[data-mode="table"] #betting h2, [data-mode="table"] :is(#chips,#reserve) { grid-column: 1 / -1; }
+[data-mode="table"] #stake { width: 100%; }
+[data-mode="table"] #hint { top: 57%; }
+[data-mode="table"]:is([data-phase="play"], [data-phase="result"]):has(#hands:empty) #players { bottom: 5%; }
+[data-mode="table"] #hands:empty { display: none; }
+#actions :is([data-action="bet"],[data-action="solo"],[data-action="start"]) { background: var(--mint); color: #102722; }
+#actions [data-action="start"] { background: var(--gold); }
+#actions [data-action="table"] { color: var(--gold); }
+#actions:has([data-action="practice"]:not([hidden])) {
+  flex-direction: column;
+  gap: 6px;
+}
+#actions :is([data-action="solo"],[data-action="table"],[data-action="practice"]) { flex: none; height: 44px; }
+[data-mode="choose"] #chooser { top: 37%; }
+#profile { color: var(--gold); }
+#stats .badges { white-space: pre-line; line-height: 1.7; }
+#records { overflow-wrap: anywhere; }
+.wallet { flex-wrap: wrap; }
+@media (max-height: 680px) {
+  #players:has(.player:nth-child(5)) { gap: 3px; }
+  #players:has(.player:nth-child(5)) .player { padding-block: 2px; line-height: 1.15; row-gap: 0; }
+}

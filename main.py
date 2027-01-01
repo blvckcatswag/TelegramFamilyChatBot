@@ -18,6 +18,7 @@ import sentry_sdk
 from app.config.logging_config import setup_logging
 from app.config import settings as cfg
 from app.config.settings import BOT_TOKEN
+from app.miniapp.runtime import serve
 from app.polling import PollingLockLost, polling_lock
 from app.db.database import init_db, close_db
 from app.db.repositories import users
@@ -191,6 +192,7 @@ async def run_bot(bot: Bot):
         blackjack_accounts, partial(show_timeout, bot), escrow=blackjack_accounts,
         on_split_timeout=partial(show_split_timeout, bot),
     )
+    await blackjack.restore_solos()
     await blackjack.restore_splits()
     dp = Dispatcher(
         access=AccessPolicy(cfg.SUPERADMIN_ID, users),
@@ -249,15 +251,17 @@ async def run_bot(bot: Bot):
                 await bot.set_my_commands(superadmin_commands, language_code=code, scope=BotCommandScopeChat(chat_id=cfg.SUPERADMIN_ID))
     logger.info("Bot commands registered.")
 
-    table_timer = asyncio.create_task(watch(bot))
-    # Setup scheduler
     try:
-        await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME, roulette)
-        logger.info("Scheduler started.")
-        await poll_until_stopped(dp, bot)
+        async with serve(bot, blackjack):
+            table_timer = asyncio.create_task(watch(bot))
+            try:
+                await start_scheduler(bot, timers, cfg.DEFAULT_WEATHER_TIME, roulette)
+                logger.info("Scheduler started.")
+                await poll_until_stopped(dp, bot)
+            finally:
+                table_timer.cancel()
+                await asyncio.gather(table_timer, return_exceptions=True)
     finally:
-        table_timer.cancel()
-        await asyncio.gather(table_timer, return_exceptions=True)
         await duels.close()
         await blackjack.close()
         if scheduler.running:

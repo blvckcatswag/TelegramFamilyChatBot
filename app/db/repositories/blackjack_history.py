@@ -63,6 +63,22 @@ async def read(chat_id: int, user_id: int, entry_id: int = 0) -> Page | None:
                 row["newer"], row["older"])
 
 
+async def recent(chat_id: int, user_id: int) -> list[tuple[int, Receipt]]:
+    """Та же личная история, что в /history, одним запросом для Mini App."""
+    db = await database.get_db()
+    rows = await db.fetch(
+        """SELECT id,payload FROM BlackjackHistory
+           WHERE chat_id=$1 AND user_id=$2 AND finished_at>$3 ORDER BY id DESC LIMIT $4""",
+        chat_id, user_id, int(time.time()) - LIFETIME, MAX_ROUNDS,
+    )
+    result: list[tuple[int, Receipt]] = []
+    for row in rows:
+        item: Receipt = json.loads(row["payload"])
+        if item["version"] == 1:
+            result.append((item.get("round_id", row["id"]), item))
+    return result
+
+
 async def cleanup() -> None:
     db = await database.get_db()
     await db.execute("DELETE FROM BlackjackHistory WHERE finished_at<=$1", int(time.time()) - LIFETIME)

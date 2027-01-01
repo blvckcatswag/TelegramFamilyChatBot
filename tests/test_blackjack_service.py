@@ -40,7 +40,7 @@ async def test_cancel_blocks_competing_actions_and_recovers_after_failed_refund(
     service.escrow.refund_solo.side_effect = fail_refund
     with pytest.raises(RuntimeError):
         await service.cancel(key, token)
-    service.escrow.refund_solo.assert_awaited_once_with(*key)
+    service.escrow.refund_solo.assert_awaited_once_with(*key, service.sessions[key].game.revision)
     service.escrow.refund_solo.side_effect = None
     service.escrow.refund_solo.return_value = 100
     assert await service.cancel(key) == 100

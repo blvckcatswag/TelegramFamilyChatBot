@@ -8,6 +8,7 @@ from aiogram.exceptions import TelegramAPIError, TelegramRetryAfter
 from aiogram.filters import Command
 from aiogram.types import CallbackQuery, InlineKeyboardMarkup, Message
 
+from app.miniapp.invitations import add_button
 from app.db.repositories.locales import delivery_locale
 from app.i18n import game, language, group_language, personal, tr
 from app.db.repositories import settings
@@ -119,6 +120,8 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
                 hand = blackjack.sessions[key].game
                 async with group_language():
                     text, kb = render_offer(token, seconds, split=bool(hand and hand.split))
+                    session = blackjack.sessions[key]
+                    add_button(kb, *key, session.menu_id or session.message_id)
             except InvalidMove as error:
                 return await notify(str(error))
             return await _display(message, None, text, kb)
@@ -139,6 +142,7 @@ async def cmd_blackjack(event: Message | CallbackQuery, blackjack: BlackjackServ
             menu_id = uuid4().hex[:12]
             async with group_language():
                 text, kb = render_menu(profile, menu_id)
+                add_button(kb, *key, menu_id)
         message_id = await _display(message, callback, text, kb)
         if balance > 0 and message_id is not None:
             blackjack.open(key, message_id, menu_id=menu_id)
@@ -166,6 +170,7 @@ async def manage_game(callback: CallbackQuery, blackjack: BlackjackService):
         else:
             profile = await blackjack.accounts.get_blackjack_profile(*key)
             text, kb = render_menu(profile, session.menu_id or uuid4().hex[:12])
+        add_button(kb, *key, session.menu_id or session.message_id)
         return await _display(message, callback, text, kb)
 
     try:
@@ -214,5 +219,8 @@ async def play(callback: CallbackQuery, blackjack: BlackjackService):
                                     locale=personal.get()))
         async with group_language():
             text, keyboard = render_round(*state)
+            session = blackjack.sessions.get(key)
+            if session:
+                add_button(keyboard, *key, session.menu_id or session.message_id)
         if await _display(callback.message, None if refresh_only else callback, text, keyboard, edit=True) is not None:
             blackjack.display_updated(key)

@@ -1,3 +1,4 @@
+from app.miniapp.invitations import add_button
 from app.db.repositories.locales import delivery_locale
 from app.i18n import group_language, language, tr
 import asyncio
@@ -127,6 +128,8 @@ async def publish(bot, chat, table) -> bool:
     retry_at.pop(chat, None)
     with language(await delivery_locale(chat)):
         text, keyboard = render(table)
+        if table.phase != "closed":
+            add_button(keyboard, chat, 0, table.mid)
     try:
         await bot.edit_message_text(text, chat_id=chat, message_id=table.mid,
                                     parse_mode="HTML", reply_markup=keyboard)
@@ -318,6 +321,8 @@ async def custom(message, blackjack, bot):
             with blackjack.updating_display(key, mid):
                 async with group_language():
                     text, keyboard = render_round(*state)
+                    if key in blackjack.sessions:
+                        add_button(keyboard, *key, session.menu_id or mid)
                 target = reply or message.model_copy(update={"message_id": mid})
                 try:
                     shown = await _display(target, None, text, keyboard, edit=True)

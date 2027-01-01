@@ -2,6 +2,16 @@
 
 const labels = {
   ru: {
+    choose: "Выбери чат", reselect: "Список изменился. Выбери чат заново.", soloButton: "Одиночная", tableButton: "Общий стол", train: "Тренировка",
+    publish: "Новая игра появится в выбранном чате. Для другой группы открой приложение заново.",
+    resume: "Продолжить", join: "К столу", noRooms: "Вызови /blackjack в нужном чате.",
+    table: "ОБЩИЙ СТОЛ", solo: "СОЛО", me: "Ты", start: "Начать", leave: "Выйти",
+    bet: "Поставить", changeBet: "Изменить", players: "За столом", wait: "Ждём игроков",
+    playing: "Ходит", full: "Свободных мест нет", closed: "Игра завершена. Открой /blackjack в чате.",
+    unavailable: "Ставки недоступны", forbidden: "Нет доступа. Открой новую карточку /blackjack в своём чате.",
+    profile: "Профиль", wins: "Победы", losses: "Поражения", draws: "Ничьи", total: "Сыграно рук", rate: "Доля побед",
+    archive: "До 30 раздач этого чата за 30 дней. Таймер не останавливается.",
+    tip: "Для игры на фишки чата открой /blackjack в чате.",
     history: "История", close: "Закрыть", empty: "Завершённых раздач пока нет.",
     dealer: "Дилер", hand: "Рука", stake: "Ставка", balance: "Баланс", timeout: "Время вышло",
     win: "Победа", loss: "Поражение", draw: "Ничья", historyError: "Не удалось загрузить историю. Открой её ещё раз.",
@@ -19,6 +29,16 @@ const labels = {
     offline: "Нет ответа. Обнови стол.", loading: "Загружаю стол…",
   },
   uk: {
+    choose: "Вибери чат", reselect: "Список змінився. Вибери чат знову.", soloButton: "Одиночна", tableButton: "Спільний стіл", train: "Тренування",
+    publish: "Нова гра з’явиться у вибраному чаті. Для іншої групи відкрий застосунок знову.",
+    resume: "Продовжити", join: "До столу", noRooms: "Виклич /blackjack у потрібному чаті.",
+    table: "СПІЛЬНИЙ СТІЛ", solo: "СОЛО", me: "Ти", start: "Почати", leave: "Вийти",
+    bet: "Поставити", changeBet: "Змінити", players: "За столом", wait: "Чекаємо на гравців",
+    playing: "Ходить", full: "Вільних місць немає", closed: "Гру завершено. Відкрий /blackjack у чаті.",
+    unavailable: "Ставки недоступні", forbidden: "Немає доступу. Відкрий нову картку /blackjack у своєму чаті.",
+    profile: "Профіль", wins: "Перемоги", losses: "Поразки", draws: "Нічиї", total: "Зіграно рук", rate: "Частка перемог",
+    archive: "До 30 роздач цього чату за 30 днів. Відлік часу триває.",
+    tip: "Для гри на фішки чату відкрий /blackjack у чаті.",
     history: "Історія", close: "Закрити", empty: "Завершених роздач поки немає.",
     dealer: "Дилер", hand: "Рука", stake: "Ставка", balance: "Баланс", timeout: "Час вийшов",
     win: "Перемога", loss: "Поразка", draw: "Нічия", historyError: "Не вдалося завантажити історію. Відкрий її ще раз.",
@@ -46,6 +66,8 @@ const telegram = cloud ? window.Telegram?.WebApp : null;
 const locale = String(telegram?.initDataUnsafe?.user?.language_code || navigator.language);
 let lang = cloud ? (locale.startsWith("uk") ? "uk" : "ru") : (location.hash === "#uk" ? "uk" : "ru");
 let token;
+let forbidden = false;
+const table = document.querySelector(".table");
 let state;
 let renderedSeats;
 let deadline = 0;
@@ -86,7 +108,31 @@ function cards(hand, hidden = false) {
   return row;
 }
 
+function renderPlayers() {
+  const t = labels[lang];
+  const list = el("players");
+  list.hidden = state.mode !== "table";
+  if (list.hidden) return;
+  const seats = state.players.map(player => {
+    const box = node("player" + (player.turn ? " current" : ""));
+    const name = (player.host ? "♛ " : "") + (player.me ? t.me : player.name);
+    box.append(node("name", (player.turn ? "▶ " : "") + name), node("buyin", "● " + player.stake));
+    player.hands.forEach((hand, index) => {
+      const active = player.active === index;
+      const row = node("summary" + (active ? " currentHand" : ""));
+      const score = hand.score + (hand.delta == null ? "" : " · " + signed(hand.delta));
+      row.append(node("ranks", hand.cards.join(" ")), node("points", (active ? "▸ " : "") + score));
+      box.append(row);
+    });
+    return box;
+  });
+  list.replaceChildren(...seats);
+  if (!seats.length) list.append(node("placeholder", t.wait));
+}
+
 function renderSeats() {
+  renderPlayers();
+  if (state.phase === "lobby" || state.phase === "closed") return;
   const playing = state.phase === "play";
   [state.dealer, ...state.guests].forEach((hand, i) => {
     el(["dealer", "left", "right"][i]).replaceChildren(
@@ -101,15 +147,19 @@ function renderSeats() {
     box.append(cards(hand), stake);
     return box;
   }));
-  el("status").textContent = playing ? labels[lang].turn : labels[lang].result;
+  const t = labels[lang];
+  const current = state.players?.find(player => player.turn);
+  el("status").textContent = !playing ? t.result : current && !current.me
+    ? t.playing + " · " + current.name : t.turn;
   el("timer").classList.toggle("result", !playing);
-  if (!playing) el("timer").textContent = signed(state.delta);
+  if (!playing) el("timer").textContent = state.delta == null ? "" : signed(state.delta);
 }
 
 function renderTime() {
   const text = Math.max(0, Math.ceil((deadline - Date.now()) / 1000))
     + " " + labels[lang].seconds;
-  if (el("timer").textContent !== text) el("timer").textContent = text;
+  const timer = state.phase === "play" ? el("timer") : el("clock");
+  if (timer.textContent !== text) timer.textContent = text;
 }
 
 function locked() {
@@ -121,6 +171,11 @@ function updateControls() {
   el("history").disabled = !state || busy;
   buttons.forEach(button => button.disabled = locked());
   renderStake();
+  if (state?.mode === "choose") chooseRoom();
+}
+
+function myBet() {
+  return state.mode === "table" ? state.players.find(player => player.me)?.stake || 0 : 0;
 }
 
 function renderStake() {
@@ -129,14 +184,82 @@ function renderStake() {
   const value = el("stake").value.trim();
   const stake = Number(value);
   const invalid = !/^\d+$/.test(value) || stake < 2 || stake > 10000000 || stake % 2 !== 0;
-  const low = stake > state.balance;
-  el("reserve").textContent = invalid ? t.invalid : low ? t.low : t.left + " · " + (state.balance - stake);
+  const available = state.balance + myBet();
+  const low = stake > available;
+  el("reserve").textContent = invalid ? t.invalid : low ? t.low : t.left + " · " + (available - stake);
   el("stake").setAttribute("aria-invalid", String(invalid || low));
-  document.querySelector('[data-action="deal"]').disabled = locked() || invalid || low;
+  for (const button of buttons) {
+    if (["deal", "bet"].includes(button.dataset.action)) button.disabled = locked() || invalid || low;
+  }
   chips.forEach(chip => {
-    chip.disabled = Number(chip.dataset.chip) > state.balance;
+    chip.disabled = Number(chip.dataset.chip) > available;
     chip.setAttribute("aria-pressed", String(Number(chip.dataset.chip) === stake));
   });
+}
+
+function selectedRoom() {
+  return state.rooms?.find(room => room.key === el("room").value);
+}
+
+function chooseRoom() {
+  const room = selectedRoom();
+  const t = labels[lang];
+  el("room").hidden = !state.rooms.length;
+  el("roomHint").textContent = room ? t.publish : (state.rooms.length ? t.reselect : t.noRooms);
+  el("balance").textContent = room ? room.balance.toLocaleString(lang) : "—";
+  for (const action of ["solo", "table"]) {
+    const button = document.querySelector('[data-action="' + action + '"]');
+    button.hidden = !room || room[action] == null || !state.actions.includes(action);
+    const resume = action === "solo" ? t.resume : t.join;
+    button.textContent = room?.[action] ? resume : t[action + "Button"];
+    button.disabled = locked() || !room || (!room.enabled && !room[action]);
+  }
+}
+
+function renderMode() {
+  const t = labels[lang];
+  const lobby = state.phase === "lobby";
+  const closed = state.phase === "closed";
+  const choosing = state.mode === "choose";
+  table.dataset.mode = state.mode || "practice";
+  table.dataset.phase = state.phase;
+  document.querySelector(".demo").textContent = state.mode ? t[state.mode] : cloud ? t.practice : t.demo;
+  el("profile").hidden = !state.profile;
+  el("retention").textContent = state.mode ? t.archive : t.retention;
+  el("clock").hidden = !(state.mode && (lobby || (state.mode === "table" && state.phase === "result")));
+  const stakeAllowed = state.actions.includes("deal") || state.actions.includes("bet");
+  el("betting").hidden = !lobby || !stakeAllowed;
+  if (lobby && state.mode) {
+    el("betting").querySelector("h2").textContent = state.mode === "solo" ? t.perHand : t.players + " · " + state.players.length + "/6";
+    document.querySelector('[data-action="bet"]').textContent = myBet() ? t.changeBet : t.bet;
+  }
+  let hint = "";
+  if (closed) hint = t.closed;
+  else if (lobby && !stakeAllowed) hint = state.players?.length === 6 ? t.full : t.unavailable;
+  else if (lobby && !state.mode) hint = t.tip;
+  el("hint").hidden = !hint;
+  el("hint").textContent = hint;
+  el("round").hidden = state.mode === "solo";
+  el("round").textContent = closed || choosing || state.mode === "solo" ? "" : t.round + " " + state.round;
+  el("chooser").hidden = !choosing;
+  el("history").hidden = choosing;
+  if (choosing) {
+    const select = el("room");
+    const previous = select.options.length ? select.value : state.rooms[0]?.key;
+    const options = state.rooms.map(room => new Option(room.title, room.key));
+    if (!state.rooms.some(room => room.key === previous)) {
+      const prompt = new Option(t.choose, "");
+      prompt.disabled = true;
+      options.unshift(prompt);
+    }
+    select.replaceChildren(...options);
+    select.value = options[0].disabled ? "" : previous;
+    chooseRoom();
+  }
+  if (dialog.open && !el("stats").hidden) {
+    el("heading").textContent = t.profile;
+    renderProfile();
+  }
 }
 
 function render() {
@@ -145,27 +268,47 @@ function render() {
   document.title = t.title;
   el("close").setAttribute("aria-label", t.close);
   document.querySelectorAll("[data-t]").forEach(item => item.textContent = t[item.dataset.t]);
-  if (cloud) document.querySelector(".demo").textContent = t.practice;
+  if (forbidden) el("login").querySelector("p").textContent = t.forbidden;
   el("language").textContent = lang === "ru" ? "UK" : "RU";
   el("notice").hidden = !message;
   el("notice").textContent = t[message] || "";
   updateControls();
   if (!state) return;
   document.querySelector("main").classList.remove("waiting");
-  el("round").textContent = t.round + " " + state.round;
-  el("balance").textContent = state.balance.toLocaleString(lang);
+
+  el("balance").textContent = state.balance?.toLocaleString(lang) || "—";
   buttons.forEach(button => {
     button.hidden = !state.actions.includes(button.dataset.action);
-    if (button.dataset.action === "repeat" && state.balance < 2) button.textContent = t.reset;
+    if (!state.mode && button.dataset.action === "repeat" && state.balance < 2) button.textContent = t.reset;
   });
-  el("betting").hidden = state.phase !== "lobby";
-  if (state.phase === "lobby") return;
+  renderMode();
+  if (state.mode === "choose") return;
   // Сохраняем прокрутку длинных рук между фоновыми опросами.
   if (renderedSeats?.version !== state.version || renderedSeats.lang !== lang) {
     renderSeats();
     renderedSeats = { version: state.version, lang };
   }
-  if (state.phase === "play") renderTime();
+  if (state.phase === "play" || !el("clock").hidden) renderTime();
+}
+
+function renderProfile() {
+  const t = labels[lang];
+  const profile = state.profile;
+  const rate = profile.total_games ? 100 * profile.wins / profile.total_games : 0;
+  const list = document.createElement("dl");
+  const totals = {
+    balance: state.balance.toLocaleString(lang), total: profile.total_games,
+    wins: profile.wins, losses: profile.losses, draws: profile.draws,
+    rate: rate.toLocaleString(lang, { maximumFractionDigits: 1 }) + "%",
+  };
+  for (const [key, value] of Object.entries(totals)) {
+    const name = document.createElement("dt");
+    const amount = document.createElement("dd");
+    name.textContent = t[key];
+    amount.textContent = value;
+    list.append(name, amount);
+  }
+  el("stats").replaceChildren(node("rank", profile.title), list, node("badges", profile.achievements));
 }
 
 function historyRow(round) {
@@ -175,12 +318,15 @@ function historyRow(round) {
   title.textContent = t.round + " " + round.round + " · " + signed(round.delta);
   const describe = hand => hand.cards.join(" ") + " = " + hand.score;
   const lines = [t.dealer + " · " + describe(round.dealer)];
-  round.hands.forEach((hand, index) => {
-    const outcome = hand.delta > 0 ? t.win : hand.delta < 0 ? t.loss : t.draw;
-    lines.push(t.hand + " " + (index + 1) + " · " + describe(hand));
-    if (hand.moves.length) lines.push(hand.moves.map(move => t[move]).join(" → "));
-    lines.push(t.stake + " " + hand.stake + " · " + outcome + " " + signed(hand.delta));
-  });
+  for (const player of round.players || [{ hands: round.hands }]) {
+    if (player.name) lines.push(player.name);
+    player.hands.forEach((hand, index) => {
+      const outcome = hand.delta > 0 ? t.win : hand.delta < 0 ? t.loss : t.draw;
+      lines.push(t.hand + " " + (index + 1) + " · " + describe(hand));
+      if (hand.moves.length) lines.push(hand.moves.map(move => t[move]).join(" → "));
+      lines.push(t.stake + " " + hand.stake + " · " + outcome + " " + signed(hand.delta));
+    });
+  }
   lines.push(t.balance + " · " + round.balance.toLocaleString(lang));
   article.append(title, lines.join("\n"));
   return article;
@@ -197,7 +343,7 @@ async function loadHistory() {
       signal: controller.signal, headers: cloud ? { Authorization: "Bearer " + token } : {},
     });
     if (historyRequest !== controller) return;
-    if (response.status === 401) return requestLaunch();
+    if (response.status === 401 || response.status === 403) return requestLaunch(response.status);
     if (!response.ok) throw new Error();
     const { rounds } = await response.json();
     if (historyRequest !== controller) return;
@@ -210,18 +356,35 @@ async function loadHistory() {
   }
 }
 
-el("history").onclick = () => {
+function showDetails(profile) {
+  el("heading").textContent = profile ? labels[lang].profile : labels[lang].history;
+  el("stats").hidden = !profile;
+  el("records").hidden = profile;
+  el("retention").hidden = profile;
+  if (profile) renderProfile();
   el("records").textContent = "…";
   dialog.showModal();
   el("scroll").scrollTop = 0;
-  loadHistory();
-};
+  if (!profile) loadHistory();
+}
+el("history").onclick = () => showDetails(false);
+el("profile").onclick = () => showDetails(true);
+el("room").onchange = chooseRoom;
 dialog.onclose = () => {
   historyRequest?.abort();
   historyRequest = undefined;
 };
 
-function requestLaunch() {
+function requestLaunch(status) {
+  forbidden = status === 403;
+  el("chooser").hidden = true;
+  el("players").hidden = true;
+  el("clock").hidden = true;
+  el("hint").hidden = true;
+  el("round").textContent = "";
+  table.dataset.mode = "";
+  table.dataset.phase = "";
+  el("login").querySelector("p").textContent = labels[lang][forbidden ? "forbidden" : "enter"];
   background?.abort();
   background = undefined;
   dialog.close();
@@ -256,30 +419,39 @@ async function sync(action = "", silent = false) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ initData: telegram.initData }),
       });
-      if (session.status === 401) return requestLaunch();
+      if (session.status === 401 || session.status === 403) return requestLaunch(session.status);
       if (!session.ok) throw new Error();
-      token = (await session.json()).token;
+      const login = await session.json();
+      token = login.token;
+      if (["ru", "uk"].includes(login.locale)) lang = login.locale;
     }
     const options = { signal: controller.signal, headers: {} };
     if (cloud) options.headers.Authorization = "Bearer " + token;
     if (action) {
       const command = { version: state.version, action };
-      if (action === "deal") command.stake = Number(el("stake").value);
+      if (action === "solo" || action === "table") command.room = el("room").value;
+      if (action === "deal" || action === "bet") command.stake = Number(el("stake").value);
       options.method = "POST";
       options.headers["Content-Type"] = "application/json";
       options.body = JSON.stringify(command);
     }
     const response = await fetch(endpoint + (action ? "/actions" : ""), options);
     if (polling && background !== controller) return;
-    if (response.status === 401) {
+    if (response.status === 401 || response.status === 403) {
       redraw = true;
-      return requestLaunch();
+      return requestLaunch(response.status);
     }
     if (![200, 409, 422].includes(response.status)) throw new Error();
     const latest = await response.json();
     if (polling && background !== controller) return;
     message = response.status === 409 ? "changed" : response.status === 422 ? "denied" : "";
-    const changed = state && latest.version !== state.version;
+    const changed = state && (latest.version !== state.version || state.mode !== latest.mode);
+    if (state && !changed) {
+      redraw ||= latest.balance !== state.balance || latest.phase !== state.phase
+        || JSON.stringify(latest.actions) !== JSON.stringify(state.actions)
+        || JSON.stringify(latest.profile) !== JSON.stringify(state.profile)
+        || JSON.stringify(latest.rooms) !== JSON.stringify(state.rooms);
+    }
     state = latest;
     deadline = Date.now() + (state.remaining || 0) * 1000;
     redraw ||= changed;
@@ -287,7 +459,7 @@ async function sync(action = "", silent = false) {
       el("notice").hidden = true;
       el("notice").textContent = "";
     }
-    if (changed && state.phase === "result" && dialog.open) loadHistory();
+    if (changed && state.phase === "result" && dialog.open && el("stats").hidden) loadHistory();
     if (action || changed) {
       clearTimeout(cooldown);
       cooldown = setTimeout(() => {
@@ -330,7 +502,7 @@ document.addEventListener("visibilitychange", () => {
 setInterval(() => {
   if (document.hidden || busy || !el("login").hidden) return;
   const playing = state?.phase === "play";
-  if (playing) renderTime();
+  if (playing || !el("clock").hidden) renderTime();
   if (Date.now() >= nextSync || (playing && message !== "offline" && Date.now() >= deadline)) sync("", true);
 }, 250);
 render();

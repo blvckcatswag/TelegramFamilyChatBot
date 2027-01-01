@@ -65,6 +65,7 @@ async def test_split_solo_recovery_and_duplicate_double(solo):
     assert split_button.callback_data == "bj:split:" + initial[0].revision
     first, _, _ = await solo.move(KEY, 42, "split", revision=initial[0].revision)
     assert (await profile())["balance"] == 4800
+    assert not await accounts.active_solos()
     with pytest.raises(InvalidMove):
         await solo.cancel(KEY)
     second, _, _ = await solo.move(KEY, 42, "double", revision=first.revision)
@@ -195,6 +196,7 @@ async def test_table_timeout_advances_one_hand(integration_db, monkeypatch):
     t = await table_store.lookup(-10)
     assert t.turn.uid == 11 and t.turn.stake == 200 and len(t.turn.hands) == 2
     assert (await profile())["balance"] == 4800
+    assert not await accounts.active_solos()
     with pytest.raises(InvalidMove):
         await table_store.change(-10, 42, t.version, "split", 11)
     now = t.deadline

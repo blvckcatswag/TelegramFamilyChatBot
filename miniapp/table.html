@@ -21,10 +21,18 @@
       <div class="rail"></div>
       <img src="dealer.png" alt="">
       <div class="demo" data-t="demo"></div>
+      <span id="clock" hidden></span>
+      <div id="players" hidden></div>
+      <div id="hint" hidden></div>
       <div id="login" hidden>
         <h2 data-t="welcome"></h2>
         <p data-t="enter"></p>
         <!-- Test bot launch -->
+      </div>
+      <div id="chooser" hidden>
+        <label for="room" data-t="choose"></label>
+        <select id="room"></select>
+        <p id="roomHint"></p>
       </div>
       <div id="betting">
         <h2 data-t="opening"></h2>
@@ -56,7 +64,13 @@
     </section>
     <footer>
       <div id="actions">
+        <button data-action="solo" hidden></button>
+        <button data-action="table" hidden></button>
+        <button data-action="practice" data-t="train" hidden></button>
         <button data-action="deal" data-t="deal"></button>
+        <button data-action="bet" data-t="bet" hidden></button>
+        <button data-action="start" data-t="start" hidden></button>
+        <button data-action="leave" data-t="leave" hidden></button>
         <button data-action="hit" data-t="hit"></button>
         <button data-action="stand" data-t="stand"></button>
         <button data-action="double" data-t="double"></button>
@@ -65,6 +79,7 @@
       </div>
       <div class="wallet">
         <strong><i class="coin"></i> <span id="balance"></span></strong>
+        <button id="profile" data-t="profile" hidden></button>
         <button id="history" data-t="history" disabled></button>
         <button id="refresh" data-t="refresh"></button>
         <a href="/demo" data-t="sandbox"></a>
@@ -78,7 +93,8 @@
       <button id="close">×</button>
     </form>
     <div id="scroll" tabindex="0">
-      <small data-t="retention"></small>
+      <section id="stats" hidden></section>
+      <small id="retention" data-t="retention"></small>
       <div id="records"></div>
     </div>
   </dialog>
