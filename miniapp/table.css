@@ -188,3 +188,10 @@ main.waiting :is(.dealer,.seat,.turn,#hands) { display: none; }
   #players:has(.player:nth-child(5)) { gap: 3px; }
   #players:has(.player:nth-child(5)) .player { padding-block: 2px; line-height: 1.15; row-gap: 0; }
 }
+
+#actions:has(#openDuel:not([hidden])) { display:grid;grid-template-columns:repeat(2,minmax(0,1fr)); }
+#actions #openDuel { height:44px;color:var(--gold); }
+#challenge { overflow:auto;max-width:min(90vw,420px);color:white;background:#15332e;border:1px solid var(--gold);border-radius:16px; }
+#duelForm { display:grid;grid-template-columns:minmax(0,1fr);gap:12px;overflow-wrap:anywhere; }
+#duelForm input,#duelForm button { padding:12px;font-size:16px;border-radius:8px; }
+#confirmDuel { background:var(--gold);color:#231600; }

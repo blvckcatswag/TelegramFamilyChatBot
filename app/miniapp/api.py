@@ -30,8 +30,12 @@ async def parse_move(request: web.Request) -> dict:
         or not isinstance(body.get("version"), str)
         or type(body.get("stake", 0)) is not int
         or not isinstance(body.get("room", ""), str)
-        or body.keys() - {"action", "version", "stake", "room"}
-        or ("room" in body and body["action"] not in ("table", "solo"))
+        or body.keys() - {"action", "version", "stake", "room", "username"}
+        or ("username" in body and body["action"] != "duel")
+        or (body["action"] == "duel" and (
+            not isinstance(body.get("username"), str) or "room" not in body or "stake" in body
+        ))
+        or ("room" in body and body["action"] not in ("table", "solo", "duel"))
     ):
         raise web.HTTPBadRequest()
     return body

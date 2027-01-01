@@ -1,0 +1,37 @@
+<script defer src="duel.js"></script>
+<template id="duelScene">
+<link rel="stylesheet" href="duel.css">
+<main id="duel">
+<div class="scene" aria-hidden="true">
+  <div id="target"><div class="shadow"></div><img id="portrait" alt="" hidden><div id="hit"></div></div>
+  <div class="muzzle">
+    <img id="gun" src="revolver.webp" alt="">
+    <div id="flash"></div><div id="smoke"></div><div id="flag">ПІУ</div>
+  </div>
+</div>
+<header>
+<nav>
+<button id="lang"></button>
+<h1 aria-live="polite"></h1>
+<button id="sound"><svg width="24" height="24" stroke="currentColor" fill="none" stroke-width="2" viewBox="0 0 24 24">
+<path d="M3 9H7L12 5V19L7 15H3Z" fill="currentColor"/>
+<path class="wave" d="M15 9Q18 12 15 15M18 6Q24 12 18 18"/>
+<path class="mute" d="M16 9 22 15M16 15 22 9"/>
+</svg></button>
+</nav>
+<div class="players"><div><span></span><small></small></div><em>VS</em><div><span></span><small></small></div></div>
+<small id="countdown"></small></header>
+<footer>
+<aside>
+<div class="cat" aria-hidden="true"></div>
+<div><b></b><span id="quip"></span></div>
+</aside>
+<small id="duelStatus" role="status"></small>
+<div class="moves"><button id="action"></button><button id="decline"></button></div>
+</footer>
+</main>
+<audio id="cock" src="cock.mp3" preload="auto"></audio>
+<!-- shot.mp3 — unfa, Weapons_Handun_Shot, CC0. Добавлено лёгкое эхо.
+     https://freesound.org/people/unfa/sounds/565130/ -->
+<audio id="shot" src="shot.mp3" preload="auto"></audio>
+</template>

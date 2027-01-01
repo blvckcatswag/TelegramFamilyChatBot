@@ -124,7 +124,7 @@ async def _migrate_chat(db, postgres, old_chat_id, new_chat_id):
     child_tables = [
         "WeatherCity", "Reminder", "Birthday",
         "BlackjackTable",
-        "GameCactus", "GameCat", "Duel", "Roulette", "RouletteActiveGame",
+        "GameCactus", "GameCat", "Duel", "DuelMatch", "Roulette", "RouletteActiveGame",
         "TranslatorLog", "MuteLog", "MessageAuthor",
         "MessageReaction", "MonthlyAward", "AwardPeriod", "Feedback",
     ]

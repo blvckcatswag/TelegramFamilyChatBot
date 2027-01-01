@@ -11,9 +11,11 @@ from app.db import database
 from app.db.repositories import settings
 from app.services.games.blackjack import table_handlers, table_store
 from app.services.games.blackjack.service import BlackjackService, InvalidMove
+from app.services.games.duel_service import Duels, DuelUnavailable
 
 from .api import practice_response
 from .auth import Launch
+from .duel import DuelConnected, Portraits, challenge
 from .invitations import Target
 from .live import Player
 from .practice import Practice
@@ -24,7 +26,11 @@ class StaleRoom(Exception):
 
 
 class Rooms:
-    def __init__(self, bot: Bot, service: BlackjackService, launch: Launch, locale: str, practice: Practice):
+    def __init__(self, bot: Bot, service: BlackjackService, launch: Launch, locale: str, practice: Practice,
+                 duels: Duels | None, portraits: Portraits):
+        self.duels = duels
+        self.portraits = portraits
+        self.duel: DuelConnected | None = None
         self.bot = bot
         self.service = service
         self.launch = launch
@@ -121,8 +127,15 @@ class Rooms:
                     pass
             return self.candidate(chat, 0, str(table.mid))
 
+    async def photo_response(self) -> web.Response:
+        if not self.duel:
+            raise web.HTTPForbidden()
+        return await self.duel.photo_response()
+
     async def response(self, command: dict | None) -> web.Response:
         async with self.lock:
+            if self.duel:
+                return await self.duel.response(command)
             if self.player:
                 return await self.player.response(command)
             if self.training:
@@ -133,6 +146,16 @@ class Rooms:
                 chat = self.keys.get(command.get("room", ""))
                 if command["version"] != self.version:
                     status = 409
+                elif action == "duel" and self.duels and chat is not None:
+                    player = self.candidate(chat, 0, "")
+                    try:
+                        key = await challenge(player, self.duels, command["username"])
+                    except (DuelUnavailable, TelegramAPIError, web.HTTPForbidden):
+                        self.refresh = 0
+                        status = 422
+                    else:
+                        self.duel = DuelConnected(player, self.duels, key, self.portraits)
+                        return await self.duel.response(None)
                 elif action == "practice":
                     self.training = True
                     return practice_response(self.practice, None, int(time.monotonic()))
@@ -149,9 +172,13 @@ class Rooms:
                         return web.json_response(await self.player.view())
                 else:
                     status = 422
+            rooms = await self.list_rooms()
+            actions = ["solo", "table", "practice"]
+            if self.duels and any(chat < 0 for chat in self.keys.values()):
+                actions.append("duel")
             return web.json_response({
-                "mode": "choose", "phase": "choose", "rooms": await self.list_rooms(),
-                "version": self.version, "actions": ["solo", "table", "practice"],
+                "mode": "choose", "phase": "choose", "rooms": rooms,
+                "version": self.version, "actions": actions,
             }, status=status)
 
     async def history_response(self) -> web.Response:

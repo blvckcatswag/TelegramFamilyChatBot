@@ -2,6 +2,10 @@
 
 const labels = {
   ru: {
+    duel: "Дуэль", opponent: "Соперник в этом чате", confirmDuel: "Отправить вызов в чат",
+    conditions: "Шансы 50/50. Проигравшему — мут на 30 мин. Администратору — штраф 10% свободного баланса, минимум 100, без ухода в минус. При повторном проигрыше наказание удваивается.",
+    duelMissing: "Не удалось загрузить дуэль. Открой карточку заново в чате.",
+    duelDenied: "Вызов недоступен. Попробуй /duel ответом на сообщение соперника в чате.",
     choose: "Выбери чат", reselect: "Список изменился. Выбери чат заново.", soloButton: "Одиночная", tableButton: "Общий стол", train: "Тренировка",
     publish: "Новая игра появится в выбранном чате. Для другой группы открой приложение заново.",
     resume: "Продолжить", join: "К столу", noRooms: "Вызови /blackjack в нужном чате.",
@@ -29,6 +33,10 @@ const labels = {
     offline: "Нет ответа. Обнови стол.", loading: "Загружаю стол…",
   },
   uk: {
+    duel: "Дуель", opponent: "Суперник у цьому чаті", confirmDuel: "Надіслати виклик у чат",
+    conditions: "Шанси 50/50. Переможеному — мут на 30 хв. Адміністратору — штраф 10% вільного балансу, мінімум 100, без виходу в мінус. За повторну поразку покарання подвоюється.",
+    duelMissing: "Не вдалося завантажити дуель. Відкрий картку знову в чаті.",
+    duelDenied: "Виклик недоступний. Спробуй /duel у відповідь на повідомлення суперника в чаті.",
     choose: "Вибери чат", reselect: "Список змінився. Вибери чат знову.", soloButton: "Одиночна", tableButton: "Спільний стіл", train: "Тренування",
     publish: "Нова гра з’явиться у вибраному чаті. Для іншої групи відкрий застосунок знову.",
     resume: "Продовжити", join: "До столу", noRooms: "Виклич /blackjack у потрібному чаті.",
@@ -163,7 +171,7 @@ function renderTime() {
 }
 
 function locked() {
-  return busy || cooldown !== undefined || message === "offline";
+  return busy || cooldown !== undefined || message === "offline" || message === "duelMissing";
 }
 
 function updateControls() {
@@ -204,6 +212,10 @@ function selectedRoom() {
 function chooseRoom() {
   const room = selectedRoom();
   const t = labels[lang];
+  el("openDuel").hidden = room?.table == null || !state.actions.includes("duel");
+  el("openDuel").disabled = locked() || !room?.enabled;
+  el("confirmDuel").disabled = el("openDuel").disabled;
+  if (room?.key !== challenge.dataset.room || state.version !== challenge.dataset.version) challenge.close();
   el("room").hidden = !state.rooms.length;
   el("roomHint").textContent = room ? t.publish : (state.rooms.length ? t.reselect : t.noRooms);
   el("balance").textContent = room ? room.balance.toLocaleString(lang) : "—";
@@ -242,6 +254,7 @@ function renderMode() {
   el("round").hidden = state.mode === "solo";
   el("round").textContent = closed || choosing || state.mode === "solo" ? "" : t.round + " " + state.round;
   el("chooser").hidden = !choosing;
+  if (!choosing) el("openDuel").hidden = true;
   el("history").hidden = choosing;
   if (choosing) {
     const select = el("room");
@@ -369,6 +382,22 @@ function showDetails(profile) {
 }
 el("history").onclick = () => showDetails(false);
 el("profile").onclick = () => showDetails(true);
+const challenge = el("challenge");
+el("openDuel").onclick = () => {
+  const room = selectedRoom();
+  challenge.dataset.room = room.key;
+  challenge.dataset.version = state.version;
+  el("challengeTitle").textContent = labels[lang].duel + " · " + room.title;
+  el("duelForm").reset();
+  challenge.showModal();
+};
+el("cancelDuel").onclick = () => challenge.close();
+el("duelForm").onsubmit = event => {
+  event.preventDefault();
+  if (!challenge.open || locked()) return;
+  challenge.close();
+  sync("duel");
+};
 el("room").onchange = chooseRoom;
 dialog.onclose = () => {
   historyRequest?.abort();
@@ -376,6 +405,8 @@ dialog.onclose = () => {
 };
 
 function requestLaunch(status) {
+  challenge.close();
+  el("openDuel").hidden = true;
   forbidden = status === 403;
   el("chooser").hidden = true;
   el("players").hidden = true;
@@ -396,8 +427,9 @@ function requestLaunch(status) {
   el("login").hidden = false;
 }
 
+let dueling = false;
 async function sync(action = "", silent = false) {
-  if (!el("login").hidden || busy || (action && locked())) return;
+  if (dueling || !el("login").hidden || busy || (action && locked())) return;
   if (silent && background) return;
   const controller = new AbortController();
   const polling = silent && state && message !== "offline";
@@ -429,6 +461,10 @@ async function sync(action = "", silent = false) {
     if (cloud) options.headers.Authorization = "Bearer " + token;
     if (action) {
       const command = { version: state.version, action };
+      if (action === "duel") {
+        command.room = challenge.dataset.room;
+        command.username = el("opponent").value;
+      }
       if (action === "solo" || action === "table") command.room = el("room").value;
       if (action === "deal" || action === "bet") command.stake = Number(el("stake").value);
       options.method = "POST";
@@ -444,7 +480,20 @@ async function sync(action = "", silent = false) {
     if (![200, 409, 422].includes(response.status)) throw new Error();
     const latest = await response.json();
     if (polling && background !== controller) return;
-    message = response.status === 409 ? "changed" : response.status === 422 ? "denied" : "";
+    if (latest.mode === "duel") {
+      if (typeof startDuel !== "function") {
+        message = "duelMissing";
+        redraw = true;
+        nextSync = Date.now() + 8000;
+        return;
+      }
+      clearInterval(tablePoll);
+      clearTimeout(cooldown);
+      dueling = true;
+      startDuel(latest, lang, token);
+      return;
+    }
+    message = response.status === 409 ? "changed" : response.status === 422 ? (action === "duel" ? "duelDenied" : "denied") : "";
     const changed = state && (latest.version !== state.version || state.mode !== latest.mode);
     if (state && !changed) {
       redraw ||= latest.balance !== state.balance || latest.phase !== state.phase
@@ -480,7 +529,7 @@ async function sync(action = "", silent = false) {
     } else {
       busy = false;
     }
-    if (redraw) render();
+    if (!dueling && redraw) render();
   }
 }
 
@@ -499,7 +548,7 @@ el("refresh").onclick = () => sync();
 document.addEventListener("visibilitychange", () => {
   if (!document.hidden) sync();
 });
-setInterval(() => {
+const tablePoll = setInterval(() => {
   if (document.hidden || busy || !el("login").hidden) return;
   const playing = state?.phase === "play";
   if (playing || !el("clock").hidden) renderTime();

@@ -1,0 +1,103 @@
+*{box-sizing:border-box}
+body{margin:0;background:#100b09;color:#fff1ce;font:500 16px Georgia,serif;text-align:center}
+main{
+  position:relative;overflow:hidden;margin:auto;container-type:size;
+  width:min(100%,max(350px,65vh));height:100vh;height:100dvh;min-height:560px;
+  background:linear-gradient(#080503e6,transparent 23%,transparent 64%,#0f0905 87%),url(saloon.webp) center/100% 100%;
+  box-shadow:0 0 100px #000;
+}
+header,footer{position:absolute;inset-inline:5%}
+header{top:2.5%}
+footer{bottom:max(3%,env(safe-area-inset-bottom))}
+nav,.players,aside{display:flex;justify-content:space-between;align-items:center}
+button,.players{
+  background:linear-gradient(162deg,#3a2c20,#17110d 49%,#281c15);
+  color:#f4d7a0;border:1px solid #ac7c40;border-radius:6px;
+  box-shadow:inset 0 1px #f9d5944a,0 3px 7px #0a0503aa;
+}
+button{cursor:pointer;font:bold 14px Arial,sans-serif;width:44px;height:44px;touch-action:manipulation}
+button:active{transform:translateY(2px)}
+button:focus-visible{outline:3px solid white}
+#sound svg{display:block;margin:auto}
+[aria-pressed=true] .mute,[aria-pressed=false] .wave{display:none}
+h1{
+  margin:0;text-transform:uppercase;letter-spacing:.045em;
+  font:bold min(10cqw,5.8cqh) Georgia,serif;
+  background:linear-gradient(#ffca70,#fff4d3 34%,#e6af5b 71%,#ffda87);
+  background-clip:text;color:transparent;filter:drop-shadow(0 3px 2px #120900)
+}
+h1.long{font-size:min(7.7cqw,4.6cqh)}
+.players{
+  width:80%;margin:1.6cqh auto 0;padding:.6cqh 0;
+  font:bold min(4cqw,2.4cqh) Georgia,serif;letter-spacing:.03em
+}
+.players div{width:44%}
+.players em{color:#d6a65a;font-size:.85em}
+small{display:block;color:#ffcf85;margin-top:3px;font:500 min(3.2cqw,1.85cqh) Arial,sans-serif}
+aside{justify-content:flex-start;gap:4%;text-align:left;font-size:min(4.4cqw,2.4cqh);line-height:1.18;text-shadow:0 1px 3px #000}
+aside b{color:#ecbe76;display:block;font:bold min(3cqw,1.6cqh) Arial,sans-serif;letter-spacing:.18em;margin-bottom:5px}
+.cat{
+  width:min(20cqw,10cqh);aspect-ratio:1;flex:none;border-radius:50%;border:2px solid #dca85b;
+  background:url(sheriff.webp) 50% 0/202% auto no-repeat,radial-gradient(#fec673,#381b0d);
+  box-shadow:0 0 0 3px #281810,0 0 0 4px #72512c
+}
+#action{
+  width:100%;margin-top:2cqh;height:7.7cqh;min-height:46px;
+  font:bold min(5cqw,2.8cqh) Georgia,serif;text-transform:uppercase;letter-spacing:.055em;
+  color:#311a08;text-shadow:0 1px #fff1b6;
+  background:linear-gradient(115deg,transparent 20%,#fff5c955 42%,transparent 69%),linear-gradient(#fff1bc,#efbf69 46%,#d9963d 53%,#edbc6b);
+  border:4px double #794216;box-shadow:0 3px #6e3610,0 7px 12px #0008
+}
+#action::before,#action::after{content:'✦';margin:0 4%;font-size:.84em}
+#action:disabled{filter:saturate(.6);cursor:default}
+.scene{
+  position:absolute;inset:0;pointer-events:none;
+  -webkit-mask-image:linear-gradient(to bottom,black 0%,black 67%,transparent 79%);
+  mask-image:linear-gradient(to bottom,black 0%,black 67%,transparent 79%)
+}
+@container (aspect-ratio < 5/12){
+  .scene{
+    -webkit-mask-image:linear-gradient(to bottom,black calc(50% + 40cqw),transparent calc(50% + 69cqw));
+    mask-image:linear-gradient(to bottom,black calc(50% + 40cqw),transparent calc(50% + 69cqw))
+  }
+}
+#target{
+  position:absolute;top:28%;left:41%;width:min(37cqw,22cqh);aspect-ratio:2/3;
+  translate:-50% 0;transform-origin:50% 100%;filter:drop-shadow(3px 3px 2px #44190055)
+}
+#target::before,#target::after{content:'';position:absolute;inset:0;background:url(target.webp) center/cover}
+#target::before{clip-path:inset(70% 41.7% 0 39.7%)}
+#target::after{clip-path:ellipse(49.6% 36% at 50% 36.3%)}
+.shadow{position:absolute;bottom:-1%;left:28%;width:98%;height:4%;border-radius:50%;background:#3a180ac9;filter:blur(3px)}
+#hit{position:absolute;z-index:1;top:52%;left:72%;width:9%;aspect-ratio:1;border-radius:50%;background:#150d08;box-shadow:0 0 2px 3px #edc07f,0 0 7px 4px #281307}
+.muzzle{position:absolute;left:53%;top:50%;width:min(67cqw,39cqh);aspect-ratio:1}
+#gun{position:absolute;width:100%;left:-1.5%;top:-6%;transform-origin:1.5% 6%;transform:rotate(19deg);filter:drop-shadow(-4px 8px 7px #2b110c77)}
+#flash,#smoke,#hit{opacity:0}
+#flash,#smoke{position:absolute;width:64%;aspect-ratio:1;top:-32%;left:-32%;border-radius:50%}
+#flash{background:radial-gradient(#fff 5%,#ffeb8f 14%,#ff9e20a8 31%,transparent 69%);mix-blend-mode:screen}
+#flash::after{content:'';position:absolute;inset:0;background:#fff9d3;clip-path:polygon(50% 50%,10% 42%,36% 42%,2% 11%,43% 33%,33% 4%,55% 48%)}
+#smoke{background:radial-gradient(closest-side at 30% 29%,#fff9dfbd,transparent),radial-gradient(closest-side at 54% 54%,#dad5c5,transparent);filter:blur(5px)}
+#flag{position:absolute;bottom:100%;right:100%;padding:.3em .65em;transform:rotate(-13deg);transform-origin:bottom right;color:white;background:#a63116;border-right:3px solid #f2bb72;font:bold 5cqw Georgia}
+#flag{opacity:0}
+.fired.rare #flag,.win #hit{opacity:1}
+@media(prefers-reduced-motion:no-preference){
+  .armed #gun{animation:cock 1.35s}
+  .fired #flash{animation:burst .21s}
+  .fired #smoke{animation:drift 1.4s}
+  .fired #gun{animation:kick .56s}
+  .win #target{animation:wobble .45s}
+  @keyframes cock{30%{transform:translate(-2%, -3%) rotate(21deg)}}
+  @keyframes burst{from{opacity:1}to{opacity:0}}
+  @keyframes drift{from{opacity:.94}to{opacity:0;transform:translate(-20%,-66%) scale(1.7)}}
+  @keyframes kick{15%{transform:translate(22%,-5%) rotate(36deg)}}
+  @keyframes wobble{25%{transform:rotate(-9deg)}70%{transform:rotate(4deg)}}
+}
+[hidden]{display:none!important}
+.players span{display:block;white-space:nowrap;text-overflow:ellipsis;overflow:hidden}
+#portrait{position:absolute;z-index:1;width:58%;left:21%;top:17%;aspect-ratio:1;object-fit:cover;border-radius:50%}
+#countdown,#duelStatus{font-size:14px;text-shadow:0 1px 3px #000}
+.moves{display:flex;align-items:baseline;gap:8px}
+#decline{width:40%;height:7.7cqh;min-height:46px}
+#action:has(+ #decline:not([hidden])){font-size:min(4cqw,2.5cqh)}
+#action:has(+ #decline:not([hidden]))::before,#action:has(+ #decline:not([hidden]))::after{display:none}
+aside{background:#100b09bd;border-radius:12px;padding:8px}

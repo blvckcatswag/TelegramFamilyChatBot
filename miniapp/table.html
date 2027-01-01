@@ -66,6 +66,7 @@
       <div id="actions">
         <button data-action="solo" hidden></button>
         <button data-action="table" hidden></button>
+        <button id="openDuel" data-t="duel" hidden></button>
         <button data-action="practice" data-t="train" hidden></button>
         <button data-action="deal" data-t="deal"></button>
         <button data-action="bet" data-t="bet" hidden></button>
@@ -87,6 +88,16 @@
     </footer>
     <div id="notice" role="status" hidden></div>
   </main>
+  <dialog id="challenge">
+    <form id="duelForm">
+      <h2 id="challengeTitle"></h2>
+      <label data-t="opponent" for="opponent"></label>
+      <input id="opponent" placeholder="@username" required pattern="@[A-Za-z0-9_]{1,32}" maxlength="33" autocomplete="off">
+      <p data-t="conditions"></p>
+      <button id="confirmDuel" data-t="confirmDuel"></button>
+      <button id="cancelDuel" type="button" data-t="close"></button>
+    </form>
+  </dialog>
   <dialog id="historyDialog" aria-labelledby="heading">
     <form method="dialog">
       <h2 id="heading" data-t="history"></h2>
