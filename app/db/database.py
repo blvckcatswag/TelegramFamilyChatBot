@@ -297,6 +297,12 @@ async def init_db(url: str | None = None) -> None:
         chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, stake INTEGER NOT NULL,
         PRIMARY KEY(chat_id,user_id)
     );
+    CREATE TABLE IF NOT EXISTS BlackjackSoloState (
+        chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, revision TEXT NOT NULL,
+        message_id BIGINT NOT NULL, menu_id TEXT, deadline BIGINT NOT NULL, state TEXT NOT NULL,
+        PRIMARY KEY(chat_id,user_id),
+        FOREIGN KEY(chat_id,user_id) REFERENCES BlackjackSolo(chat_id,user_id) ON DELETE CASCADE
+    );
     CREATE TABLE IF NOT EXISTS BlackjackSplit (
         chat_id BIGINT NOT NULL, user_id BIGINT NOT NULL, revision TEXT NOT NULL,
         message_id BIGINT NOT NULL, deadline BIGINT NOT NULL, state TEXT NOT NULL,

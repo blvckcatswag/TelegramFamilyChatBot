@@ -45,9 +45,24 @@ async def solo_balance(chat_id: int, user_id: int, stake: int) -> int:
     return balance
 
 
-async def settle_solo(chat_id, user_id, stake, doubled, first_move, delta, outcome, history: Round | None = None):
+async def check_solo(conn, postgres, chat_id, user_id, revision):
+    current = await conn.fetchval(
+        "SELECT stake FROM BlackjackSolo WHERE chat_id=$1 AND user_id=$2" +
+        (" FOR UPDATE" if postgres else ""), chat_id, user_id,
+    )
+    saved = await conn.fetchval(
+        "SELECT revision FROM BlackjackSoloState WHERE chat_id=$1 AND user_id=$2", chat_id, user_id,
+    )
+    if current is None or saved != revision:
+        raise MissingSoloReservation
+
+
+async def settle_solo(chat_id, user_id, stake, doubled, first_move, delta, outcome,
+                      history: Round | None = None, previous=None):
     db = await database.get_db()
     async with db.transaction() as conn:
+        if not first_move:
+            await check_solo(conn, db.is_postgres, chat_id, user_id, previous)
         held = 0 if first_move else await release_solo(conn, chat_id, user_id)
         if not first_move and held != stake:
             raise MissingSoloReservation
@@ -67,12 +82,35 @@ async def hold(conn, chat_id, user_id, amount):
     return balance is not None
 
 
-async def reserve_solo(chat_id, user_id, stake):
+async def active_solos():
+    db = await database.get_db()
+    return await db.fetch("SELECT * FROM BlackjackSoloState")
+
+
+async def save_solo(chat_id, user_id, previous, snapshot):
+    db = await database.get_db()
+    async with db.transaction() as conn:
+        await check_solo(conn, db.is_postgres, chat_id, user_id, previous)
+        await conn.execute(
+            """UPDATE BlackjackSoloState
+               SET revision=$3, message_id=$4, menu_id=$5, deadline=$6, state=$7
+               WHERE chat_id=$1 AND user_id=$2""",
+            chat_id, user_id, *snapshot,
+        )
+
+
+async def reserve_solo(chat_id, user_id, stake, snapshot=None):
     db = await database.get_db()
     async with db.transaction() as conn:
         if not await hold(conn, chat_id, user_id, stake):
             return False
         await conn.execute("INSERT INTO BlackjackSolo VALUES ($1,$2,$3)", chat_id, user_id, stake)
+        if snapshot:
+            await conn.execute(
+                """INSERT INTO BlackjackSoloState(chat_id,user_id,revision,message_id,menu_id,deadline,state)
+                   VALUES ($1,$2,$3,$4,$5,$6,$7)""",
+                chat_id, user_id, *snapshot,
+            )
         return True
 
 
@@ -83,15 +121,18 @@ async def release_solo(conn, chat_id, user_id):
     ) or 0
 
 
-async def refund_solo(chat_id=None, user_id=None):
+async def refund_solo(chat_id=None, user_id=None, previous=None):
     db = await database.get_db()
     async with db.transaction() as conn:
+        if previous is not None:
+            await check_solo(conn, db.is_postgres, chat_id, user_id, previous)
         keys = [(chat_id, user_id)]
         if chat_id is None:
             rows = await conn.fetch(
                 """SELECT s.chat_id,s.user_id FROM BlackjackSolo s
                    LEFT JOIN BlackjackSplit p USING (chat_id,user_id)
-                   WHERE p.revision IS NULL ORDER BY s.chat_id,s.user_id"""
+                   LEFT JOIN BlackjackSoloState a USING (chat_id,user_id)
+                   WHERE p.revision IS NULL AND a.revision IS NULL ORDER BY s.chat_id,s.user_id"""
             )
             keys = [(row["chat_id"], row["user_id"]) for row in rows]
         total = 0
@@ -113,7 +154,7 @@ async def active_splits():
 
 
 async def save_split(chat_id, user_id, previous, held, revision, *, message_id, deadline, state,
-                     outcomes=(), delta=0, history: Round | None = None):
+                     outcomes=(), delta=0, history: Round | None = None, solo_revision=None):
     """Проверяем предыдущий ход и резервируем прирост до расчёта обеих рук."""
     db = await database.get_db()
     async with db.transaction() as conn:
@@ -128,6 +169,13 @@ async def save_split(chat_id, user_id, previous, held, revision, *, message_id, 
         )
         if saved != previous:
             raise MissingSoloReservation
+        if previous is None:
+            removed = await conn.fetchval(
+                "DELETE FROM BlackjackSoloState WHERE chat_id=$1 AND user_id=$2 RETURNING revision",
+                chat_id, user_id,
+            )
+            if removed != solo_revision:
+                raise MissingSoloReservation
         if held > current and not await hold(conn, chat_id, user_id, held - current):
             raise InsufficientFunds
         if outcomes:
